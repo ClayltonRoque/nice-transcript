@@ -1,0 +1,44 @@
+# Documentação Markdown mantida localmente conforme solicitado.
+*.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+.Python
+venv/
+.venv/
+env/
+.env/
+.env.*
+!.env.example
+pip-wheel-metadata/
+dist/
+build/
+*.egg-info/
+
+# Segredos e configurações locais
+.aws/
+.codex/
+.agents/
+*.pem
+*.key
+
+# IDEs e sistema operacional
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Dados de execução, uploads e modelos baixados
+instance/
+uploads/
+media/
+artifacts/
+models_cache/
+*.sqlite3
+*.db
+*.log
+coverage/
+.coverage*
+htmlcov/

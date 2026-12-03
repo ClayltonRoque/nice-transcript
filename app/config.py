@@ -1,0 +1,16 @@
+"""Configurações carregadas do ambiente."""
+
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+class Config:
+    """Configuração base da aplicação."""
+
+    APP_ENV = os.getenv("APP_ENV", "development")
+    SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
+    MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", str(250 * 1024 * 1024)))
+    UPLOAD_DIR = os.getenv("UPLOAD_DIR", "uploads")
