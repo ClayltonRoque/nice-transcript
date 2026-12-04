@@ -11,8 +11,13 @@ const progressBar = document.querySelector("#progress-bar");
 const progressTrack = document.querySelector(".progress-track");
 const progressLabel = document.querySelector("#progress-label");
 const jobStage = document.querySelector("#job-stage");
+const jobResults = document.querySelector("#job-results");
+const downloadSrt = document.querySelector("#download-srt");
+const downloadTxt = document.querySelector("#download-txt");
+const transcriptPreviewText = document.querySelector("#transcript-preview-text");
 const newJobButton = document.querySelector("#new-job");
 let pollTimer;
+let previewJobId;
 
 fileInput.addEventListener("change", () => {
   const file = fileInput.files?.[0];
@@ -53,6 +58,8 @@ form.addEventListener("submit", (event) => {
   progressBar.setAttribute("aria-valuenow", "0");
   progressLabel.textContent = "0%";
   jobStage.textContent = "Enviando arquivo";
+  jobResults.hidden = true;
+  previewJobId = undefined;
   submitButton.disabled = true;
 
   const request = new XMLHttpRequest();
@@ -87,6 +94,8 @@ newJobButton.addEventListener("click", () => {
   form.reset();
   fileName.textContent = "Arraste um arquivo ou procure no dispositivo";
   jobPanel.hidden = true;
+  jobResults.hidden = true;
+  previewJobId = undefined;
   fileInput.focus();
 });
 
@@ -106,6 +115,7 @@ function showError(message) {
 }
 
 function showJob(job) {
+  jobResults.hidden = job.status !== "completed";
   jobTitle.textContent = statusTitle(job.status, job.current_step);
   if (job.status === "queued" && job.current_step === "extracting_audio") {
     jobDescription.textContent = "O worker está extraindo e normalizando a faixa de áudio.";
@@ -134,6 +144,10 @@ function showJob(job) {
   } else if (job.status === "processing" && job.current_step === "merge_complete") {
     jobDescription.textContent = `${job.transcript_segment_count} segmentos estão prontos na linha do tempo original.`;
     jobStage.textContent = "Etapa 5 de 5 concluída · Transcrição pronta para exportação";
+  } else if (job.status === "completed") {
+    jobDescription.textContent = `${job.transcript_segment_count} segmentos concluídos. Baixe a transcrição ou revise a prévia.`;
+    jobStage.textContent = "Etapas concluídas · TXT e SRT disponíveis";
+    showJobResults(job.id);
   } else if (job.status === "failed") {
     jobDescription.textContent = job.error_message || "O processamento falhou.";
     jobStage.textContent = "Processamento interrompido";
@@ -143,6 +157,24 @@ function showJob(job) {
   }
   jobMeta.textContent = `ID ${job.id} · ${job.original_filename}`;
   setProgress(job.progress || 0);
+}
+
+async function showJobResults(jobId) {
+  const encodedId = encodeURIComponent(jobId);
+  downloadSrt.href = `/api/jobs/${encodedId}/export?format=srt`;
+  downloadTxt.href = `/api/jobs/${encodedId}/export?format=txt`;
+  if (previewJobId === jobId) return;
+  previewJobId = jobId;
+  transcriptPreviewText.textContent = "Carregando transcrição…";
+  try {
+    const response = await fetch(`/api/jobs/${encodedId}/transcript`);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível carregar a transcrição.");
+    transcriptPreviewText.textContent = payload.segments.map((segment) => segment.text).join("\n");
+  } catch (error) {
+    transcriptPreviewText.textContent = error.message;
+    previewJobId = undefined;
+  }
 }
 
 function setProgress(value) {
@@ -161,6 +193,7 @@ function statusTitle(status, stage) {
   if (stage === "transcription_complete") return "Reconhecimento concluído";
   if (stage === "merging_segments") return "Juntando os segmentos…";
   if (stage === "merge_complete") return "Transcrição pronta";
+  if (stage === "export_complete") return "Transcrição pronta";
   return ({ queued: "Mídia na fila", processing: "Transcrição em andamento", completed: "Transcrição concluída", failed: "Processamento com erro" })[status] || "Status do job";
 }
 

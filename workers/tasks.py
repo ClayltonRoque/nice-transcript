@@ -5,6 +5,7 @@ from pathlib import Path
 from app import create_app
 from app.jobs.repository import (
     get_job,
+    complete_transcript_job,
     save_audio_artifact,
     save_audio_chunks,
     save_merged_transcript,
@@ -115,8 +116,9 @@ def prepare_audio_job(job_id: str) -> dict:
             )
             merged_segments = merge_segments(job)
             save_merged_transcript(job, merged_segments)
+            complete_transcript_job(job)
             return {
-                "status": "merge_complete",
+                "status": "completed",
                 "job_id": job_id,
                 "chunk_count": len(chunks),
                 "segment_count": len(merged_segments),

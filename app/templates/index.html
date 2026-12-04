@@ -95,6 +95,16 @@
           </div>
           <p id="job-stage" class="job-stage">Aguardando envio</p>
           <p id="job-meta" class="job-meta"></p>
+          <div id="job-results" class="job-results" hidden>
+            <div class="download-links">
+              <a id="download-srt" href="#">Baixar SRT <span aria-hidden="true">↓</span></a>
+              <a id="download-txt" href="#">Baixar TXT <span aria-hidden="true">↓</span></a>
+            </div>
+            <details class="transcript-preview">
+              <summary>Ver transcrição</summary>
+              <pre id="transcript-preview-text"></pre>
+            </details>
+          </div>
         </div>
         <button id="new-job" class="text-button" type="button">Novo arquivo</button>
       </section>

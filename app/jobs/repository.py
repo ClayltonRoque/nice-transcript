@@ -81,6 +81,18 @@ def save_merged_transcript(job: Job, segments: list[dict]) -> Job:
     return job
 
 
+def complete_transcript_job(job: Job) -> Job:
+    """Marca o job como concluído após segmentos e formatos de saída estarem disponíveis."""
+    if job.current_step != "merge_complete":
+        raise ValueError("A transcrição precisa estar unida antes da conclusão")
+    return set_job_status(
+        job,
+        "completed",
+        current_step="export_complete",
+        progress=100,
+    )
+
+
 def set_job_status(
     job: Job,
     status: str,

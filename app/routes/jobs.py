@@ -1,10 +1,11 @@
 """Rotas de criação de jobs de transcrição."""
 
 import os
+from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_file
 from werkzeug.utils import secure_filename
 
 from app.jobs.repository import create_job, delete_job, get_job
@@ -15,6 +16,7 @@ from pipeline.media_probe import (
     probe_media,
 )
 from workers.queue import enqueue_audio_preparation
+from pipeline.export_transcript import render_srt, render_txt
 
 
 jobs_bp = Blueprint("jobs", __name__, url_prefix="/api/jobs")
@@ -42,7 +44,7 @@ def get_job_transcript(job_id: str):
     job = get_job(job_id)
     if job is None:
         return _error("Job não encontrado.", 404)
-    if job.current_step != "merge_complete":
+    if job.current_step not in {"merge_complete", "export_complete"}:
         return jsonify(
             error={"message": "A transcrição ainda está sendo preparada."},
             status=job.status,
@@ -53,6 +55,32 @@ def get_job_transcript(job_id: str):
         language=job.detected_language or job.options.get("language"),
         segments=job.transcript_segments or [],
     ), 200
+
+
+@jobs_bp.get("/<job_id>/export")
+def export_job_transcript(job_id: str):
+    """Baixa a transcrição como TXT ou SRT."""
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    if job.current_step != "export_complete":
+        return _error("A transcrição ainda não está pronta para exportação.", 409)
+
+    output_format = request.args.get("format", "srt").strip().lower()
+    if output_format == "srt":
+        content = render_srt(job.transcript_segments or [])
+    elif output_format == "txt":
+        content = render_txt(job.transcript_segments or [])
+    else:
+        return _error("Formato de exportação não suportado.", 400)
+
+    basename = Path(job.original_filename).stem or "transcricao"
+    return send_file(
+        BytesIO(content.encode("utf-8")),
+        mimetype="text/plain; charset=utf-8",
+        as_attachment=True,
+        download_name=f"{basename}.{output_format}",
+    )
 
 
 @jobs_bp.post("")

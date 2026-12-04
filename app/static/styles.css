@@ -97,6 +97,14 @@ h1 span { color: #82918d; }
 .progress-bar { width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s; }
 .progress-label { min-width: 31px; color: var(--accent); font: 10px 'DM Mono', monospace; text-align: right; }
 .job-stage { margin: 8px 0 0; color: #a2aea9; font-size: 10px; }
+.job-results { margin-top: 16px; padding-top: 14px; border-top: 1px solid #ffffff0c; }
+.job-results[hidden] { display: none; }
+.download-links { display: flex; flex-wrap: wrap; gap: 9px; }
+.download-links a { display: inline-flex; align-items: center; gap: 13px; padding: 9px 11px; border: 1px solid #596b4c; border-radius: 5px; color: var(--accent); text-decoration: none; font-size: 11px; }
+.download-links a:hover { background: #b6ef7c12; }
+.transcript-preview { margin-top: 12px; color: #c9d2cd; font-size: 11px; }
+.transcript-preview summary { width: fit-content; color: #9dab9f; cursor: pointer; }
+.transcript-preview pre { max-height: 260px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 5px; background: #131819; color: #dce4df; font: 11px/1.6 'DM Sans', sans-serif; white-space: pre-wrap; }
 .job-meta { margin: 8px 0 0; color: #77837f; font: 10px 'DM Mono', monospace; }
 .text-button { padding: 5px 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; cursor: pointer; }
 .page-footer { display: flex; justify-content: space-between; padding: 24px 0 30px; color: #626f6b; font: 10px 'DM Mono', monospace; }
