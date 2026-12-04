@@ -7,18 +7,14 @@ from uuid import uuid4
 from flask import Blueprint, current_app, jsonify, request
 from werkzeug.utils import secure_filename
 
-from app.jobs.repository import create_job, get_job, save_audio_artifact
-from pipeline.audio_extract import (
-    AudioExtractionError,
-    AudioExtractorUnavailable,
-    extract_audio,
-)
+from app.jobs.repository import create_job, delete_job, get_job
 from pipeline.media_probe import (
     EXTENSION_FORMATS,
     MediaProbeError,
     MediaProbeUnavailable,
     probe_media,
 )
+from workers.queue import enqueue_audio_preparation
 
 
 jobs_bp = Blueprint("jobs", __name__, url_prefix="/api/jobs")
@@ -83,13 +79,6 @@ def create_upload_job():
         if probe["duration_seconds"] > current_app.config["MAX_MEDIA_DURATION_SECONDS"]:
             raise MediaProbeError("A mídia ultrapassa o limite de duração permitido")
 
-        audio_path = os.path.join(job_dir, "audio-16khz-mono.wav")
-        audio_info = extract_audio(
-            media_path,
-            audio_path,
-            probe["audio_stream_index"],
-        )
-
         options = {
             "mode": mode,
             "asr_backend": backend,
@@ -104,15 +93,16 @@ def create_upload_job():
             "media_format": probe["format"],
             "has_video": probe["has_video"],
             "audio_stream_index": probe["audio_stream_index"],
+            "audio_offset_seconds": probe["audio_offset_seconds"],
         }
         job = create_job(options, job_id=job_id, media=media)
-        save_audio_artifact(job, audio_info, probe["audio_offset_seconds"])
-    except AudioExtractorUnavailable:
-        _remove_job_files(job_dir)
-        return _error("Serviço de extração indisponível: FFmpeg não está instalado.", 503)
-    except AudioExtractionError as exc:
-        _remove_job_files(job_dir)
-        return _error(str(exc), 422)
+        try:
+            enqueue_audio_preparation(job.id)
+        except Exception:
+            delete_job(job)
+            _remove_job_files(job_dir)
+            current_app.logger.exception("Não foi possível publicar o job na fila Redis")
+            return _error("A fila de processamento está indisponível. Tente novamente.", 503)
     except MediaProbeUnavailable:
         _remove_job_files(job_dir)
         return _error("Serviço de inspeção indisponível: FFprobe não está instalado.", 503)

@@ -17,6 +17,12 @@ def get_job(job_id: str) -> Job | None:
     return db.session.get(Job, job_id)
 
 
+def delete_job(job: Job) -> None:
+    """Apaga o registro quando não foi possível publicar seu trabalho na fila."""
+    db.session.delete(job)
+    db.session.commit()
+
+
 def save_audio_artifact(job: Job, audio_info: dict, offset_seconds: float) -> Job:
     """Registra o WAV derivado e seu offset na linha do tempo da mídia."""
     job.audio_path = audio_info["path"]
@@ -55,7 +61,7 @@ def set_job_status(
     if progress is not None:
         job.progress = progress
     job.error_message = error_message[:500] if error_message else None
-    if status == "processing" and job.started_at is None:
+    if (status == "processing" or current_step == "extracting_audio") and job.started_at is None:
         job.started_at = now
     if status in {"completed", "failed"}:
         job.finished_at = now

@@ -19,3 +19,6 @@ class Config:
         "DATABASE_URL", "sqlite:///nice_transcript.sqlite3"
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
+    REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+    RQ_QUEUE_NAME = os.getenv("RQ_QUEUE_NAME", "transcription")
+    RQ_JOB_TIMEOUT_SECONDS = int(os.getenv("RQ_JOB_TIMEOUT_SECONDS", "7200"))

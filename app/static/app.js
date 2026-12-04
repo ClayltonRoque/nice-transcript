@@ -96,12 +96,18 @@ function showError(message) {
 }
 
 function showJob(job) {
-  jobTitle.textContent = statusTitle(job.status);
-  jobDescription.textContent = job.status === "queued"
-    ? (job.audio_prepared
-      ? "Arquivo recebido e áudio preparado. Aguardando o processamento iniciar."
-      : "Arquivo recebido e validado. Aguardando o processamento iniciar.")
-    : job.error_message || "O estado do processamento foi atualizado.";
+  jobTitle.textContent = job.status === "queued" && job.current_step === "extracting_audio"
+    ? "Preparando áudio…"
+    : statusTitle(job.status);
+  if (job.status === "queued" && job.current_step === "extracting_audio") {
+    jobDescription.textContent = "O worker está extraindo e normalizando a faixa de áudio.";
+  } else if (job.status === "queued" && job.audio_prepared) {
+    jobDescription.textContent = "Áudio preparado. Aguardando a etapa de transcrição.";
+  } else if (job.status === "queued") {
+    jobDescription.textContent = "Arquivo recebido e validado. Aguardando um worker disponível.";
+  } else {
+    jobDescription.textContent = job.error_message || "O estado do processamento foi atualizado.";
+  }
   jobMeta.textContent = `ID ${job.id} · ${job.original_filename}`;
   progressBar.style.width = `${job.progress || 0}%`;
 }

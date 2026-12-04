@@ -1,0 +1,25 @@
+"""Publicação de tarefas na fila Redis/RQ."""
+
+from flask import current_app
+from redis import Redis
+from rq import Queue
+
+from workers.tasks import prepare_audio_job
+
+
+def enqueue_audio_preparation(job_id: str) -> None:
+    """Enfileira a preparação do áudio sem executar FFmpeg na requisição web."""
+    connection = Redis.from_url(current_app.config["REDIS_URL"], socket_connect_timeout=3)
+    try:
+        connection.ping()
+        queue = Queue(current_app.config["RQ_QUEUE_NAME"], connection=connection)
+        queue.enqueue(
+            prepare_audio_job,
+            job_id,
+            job_id=f"prepare-audio-{job_id}",
+            job_timeout=current_app.config["RQ_JOB_TIMEOUT_SECONDS"],
+            result_ttl=3600,
+            failure_ttl=24 * 3600,
+        )
+    finally:
+        connection.close()
