@@ -20,6 +20,9 @@ def create_app(config_class: type[Config] = Config) -> Flask:
 
     with app.app_context():
         db.create_all()
+        from app.schema import upgrade_local_schema
+
+        upgrade_local_schema()
 
     from app.routes.health import health_bp
     from app.routes.jobs import jobs_bp

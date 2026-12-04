@@ -31,6 +31,12 @@ class Job(db.Model):
     media_format = db.Column(db.String(100), nullable=False)
     has_video = db.Column(db.Boolean, nullable=False, default=False)
     audio_stream_index = db.Column(db.Integer, nullable=False)
+    audio_path = db.Column(db.String(1024), nullable=True)
+    audio_duration_seconds = db.Column(db.Float, nullable=True)
+    audio_offset_seconds = db.Column(db.Float, nullable=True)
+    audio_sample_rate = db.Column(db.Integer, nullable=True)
+    audio_channels = db.Column(db.Integer, nullable=True)
+    audio_prepared_at = db.Column(db.DateTime(timezone=True), nullable=True)
     progress = db.Column(db.SmallInteger, nullable=False, default=0)
     current_step = db.Column(db.String(80), nullable=True)
     error_message = db.Column(db.String(500), nullable=True)
@@ -52,6 +58,10 @@ class Job(db.Model):
             "media_duration_seconds": self.media_duration_seconds,
             "media_format": self.media_format,
             "has_video": self.has_video,
+            "audio_prepared": self.audio_path is not None,
+            "audio_duration_seconds": self.audio_duration_seconds,
+            "audio_offset_seconds": self.audio_offset_seconds,
+            "audio_sample_rate": self.audio_sample_rate,
             "progress": self.progress,
             "current_step": self.current_step,
             "error_message": self.error_message,

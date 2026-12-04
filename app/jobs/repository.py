@@ -17,6 +17,18 @@ def get_job(job_id: str) -> Job | None:
     return db.session.get(Job, job_id)
 
 
+def save_audio_artifact(job: Job, audio_info: dict, offset_seconds: float) -> Job:
+    """Registra o WAV derivado e seu offset na linha do tempo da mídia."""
+    job.audio_path = audio_info["path"]
+    job.audio_duration_seconds = audio_info["duration_seconds"]
+    job.audio_offset_seconds = offset_seconds
+    job.audio_sample_rate = audio_info["sample_rate"]
+    job.audio_channels = audio_info["channels"]
+    job.audio_prepared_at = utc_now()
+    db.session.commit()
+    return job
+
+
 def set_job_status(
     job: Job,
     status: str,

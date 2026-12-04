@@ -32,7 +32,7 @@ def probe_media(path: str, extension: str) -> dict:
         result = subprocess.run(
             [
                 "ffprobe", "-v", "error", "-show_entries",
-                "format=format_name,duration:stream=index,codec_type,duration",
+                "format=format_name,duration,start_time:stream=index,codec_type,duration,start_time",
                 "-of", "json", path,
             ],
             check=False,
@@ -73,9 +73,17 @@ def probe_media(path: str, extension: str) -> dict:
     if not math.isfinite(duration) or duration <= 0:
         raise MediaProbeError("A duração da mídia é inválida")
 
+    try:
+        media_start = float(format_info.get("start_time") or 0)
+        audio_start = float(audio_streams[0].get("start_time") or media_start)
+    except (TypeError, ValueError):
+        media_start = 0.0
+        audio_start = media_start
+
     return {
         "format": ",".join(sorted(format_names)),
         "duration_seconds": duration,
         "has_video": any(s.get("codec_type") == "video" for s in streams),
         "audio_stream_index": int(audio_streams[0]["index"]),
+        "audio_offset_seconds": max(0.0, audio_start - media_start),
     }

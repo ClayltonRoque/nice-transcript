@@ -55,6 +55,10 @@ form.addEventListener("submit", (event) => {
     if (!progressEvent.lengthComputable) return;
     progressBar.style.width = `${Math.round((progressEvent.loaded / progressEvent.total) * 100)}%`;
   });
+  request.upload.addEventListener("load", () => {
+    jobTitle.textContent = "Preparando áudio…";
+    jobDescription.textContent = "Upload concluído. Validando a mídia e extraindo a faixa de áudio.";
+  });
   request.addEventListener("load", () => {
     submitButton.disabled = false;
     const response = parseJson(request.responseText);
@@ -94,7 +98,9 @@ function showError(message) {
 function showJob(job) {
   jobTitle.textContent = statusTitle(job.status);
   jobDescription.textContent = job.status === "queued"
-    ? "Arquivo recebido e validado. Aguardando o processamento iniciar."
+    ? (job.audio_prepared
+      ? "Arquivo recebido e áudio preparado. Aguardando o processamento iniciar."
+      : "Arquivo recebido e validado. Aguardando o processamento iniciar.")
     : job.error_message || "O estado do processamento foi atualizado.";
   jobMeta.textContent = `ID ${job.id} · ${job.original_filename}`;
   progressBar.style.width = `${job.progress || 0}%`;
