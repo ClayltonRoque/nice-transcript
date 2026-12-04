@@ -19,6 +19,7 @@ SQLITE_JOB_COLUMNS = {
     "audio_sample_rate": "INTEGER",
     "audio_channels": "INTEGER",
     "audio_prepared_at": "DATETIME",
+    "chunks": "JSON NOT NULL DEFAULT '[]'",
 }
 
 

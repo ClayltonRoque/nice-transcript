@@ -37,6 +37,7 @@ class Job(db.Model):
     audio_sample_rate = db.Column(db.Integer, nullable=True)
     audio_channels = db.Column(db.Integer, nullable=True)
     audio_prepared_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    chunks = db.Column(db.JSON, nullable=False, default=list)
     progress = db.Column(db.SmallInteger, nullable=False, default=0)
     current_step = db.Column(db.String(80), nullable=True)
     error_message = db.Column(db.String(500), nullable=True)
@@ -62,6 +63,7 @@ class Job(db.Model):
             "audio_duration_seconds": self.audio_duration_seconds,
             "audio_offset_seconds": self.audio_offset_seconds,
             "audio_sample_rate": self.audio_sample_rate,
+            "chunk_count": len(self.chunks or []),
             "progress": self.progress,
             "current_step": self.current_step,
             "error_message": self.error_message,

@@ -92,8 +92,11 @@ h1 span { color: #82918d; }
 .job-copy { flex: 1; }
 .job-copy h2 { margin-bottom: 6px; font-size: 17px; }
 .job-copy > p:not(.eyebrow):not(.job-meta) { margin-bottom: 13px; color: #9aa6a2; font-size: 12px; }
-.progress-track { height: 4px; overflow: hidden; border-radius: 4px; background: #303a38; }
+.progress-row { display: flex; align-items: center; gap: 10px; }
+.progress-track { height: 4px; flex: 1; overflow: hidden; border-radius: 4px; background: #303a38; }
 .progress-bar { width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s; }
+.progress-label { min-width: 31px; color: var(--accent); font: 10px 'DM Mono', monospace; text-align: right; }
+.job-stage { margin: 8px 0 0; color: #a2aea9; font-size: 10px; }
 .job-meta { margin: 8px 0 0; color: #77837f; font: 10px 'DM Mono', monospace; }
 .text-button { padding: 5px 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; cursor: pointer; }
 .page-footer { display: flex; justify-content: space-between; padding: 24px 0 30px; color: #626f6b; font: 10px 'DM Mono', monospace; }

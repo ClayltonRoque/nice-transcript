@@ -8,6 +8,9 @@ const jobTitle = document.querySelector("#job-title");
 const jobDescription = document.querySelector("#job-description");
 const jobMeta = document.querySelector("#job-meta");
 const progressBar = document.querySelector("#progress-bar");
+const progressTrack = document.querySelector(".progress-track");
+const progressLabel = document.querySelector("#progress-label");
+const jobStage = document.querySelector("#job-stage");
 const newJobButton = document.querySelector("#new-job");
 let pollTimer;
 
@@ -47,13 +50,16 @@ form.addEventListener("submit", (event) => {
   jobDescription.textContent = "Aguarde enquanto o arquivo é enviado e validado.";
   jobMeta.textContent = "";
   progressBar.style.width = "0%";
+  progressBar.setAttribute("aria-valuenow", "0");
+  progressLabel.textContent = "0%";
+  jobStage.textContent = "Enviando arquivo";
   submitButton.disabled = true;
 
   const request = new XMLHttpRequest();
   request.open("POST", "/api/jobs");
   request.upload.addEventListener("progress", (progressEvent) => {
     if (!progressEvent.lengthComputable) return;
-    progressBar.style.width = `${Math.round((progressEvent.loaded / progressEvent.total) * 100)}%`;
+    setProgress(Math.round((progressEvent.loaded / progressEvent.total) * 100));
   });
   request.upload.addEventListener("load", () => {
     jobTitle.textContent = "Preparando áudio…";
@@ -93,39 +99,65 @@ function showError(message) {
   jobDescription.textContent = message;
   jobMeta.textContent = "";
   progressBar.style.width = "0%";
+  progressBar.setAttribute("aria-valuenow", "0");
+  progressTrack.setAttribute("aria-valuenow", "0");
+  progressLabel.textContent = "0%";
+  jobStage.textContent = "Envio não concluído";
 }
 
 function showJob(job) {
-  jobTitle.textContent = job.status === "queued" && job.current_step === "extracting_audio"
-    ? "Preparando áudio…"
-    : statusTitle(job.status);
+  jobTitle.textContent = statusTitle(job.status, job.current_step);
   if (job.status === "queued" && job.current_step === "extracting_audio") {
     jobDescription.textContent = "O worker está extraindo e normalizando a faixa de áudio.";
+    jobStage.textContent = "Etapa 2 de 4 · Preparação do áudio";
+  } else if (job.status === "queued" && job.current_step === "chunking_audio") {
+    jobDescription.textContent = "Dividindo o áudio em trechos com sobreposição para preservar palavras nas bordas.";
+    jobStage.textContent = "Etapa 3 de 4 · Divisão em trechos";
+  } else if (job.status === "queued" && job.current_step === "chunks_ready") {
+    jobDescription.textContent = `${job.chunk_count} trechos prontos. Aguardando a etapa de transcrição.`;
+    jobStage.textContent = "Etapa 3 de 4 concluída · Aguardando transcrição";
   } else if (job.status === "queued" && job.audio_prepared) {
-    jobDescription.textContent = "Áudio preparado. Aguardando a etapa de transcrição.";
+    jobDescription.textContent = "Áudio preparado. Aguardando a divisão em trechos.";
+    jobStage.textContent = "Etapa 2 de 4 concluída · Preparação do áudio";
   } else if (job.status === "queued") {
     jobDescription.textContent = "Arquivo recebido e validado. Aguardando um worker disponível.";
+    jobStage.textContent = "Etapa 1 de 4 · Na fila";
+  } else if (job.status === "failed") {
+    jobDescription.textContent = job.error_message || "O processamento falhou.";
+    jobStage.textContent = "Processamento interrompido";
   } else {
     jobDescription.textContent = job.error_message || "O estado do processamento foi atualizado.";
+    jobStage.textContent = job.current_step || "Processamento em andamento";
   }
   jobMeta.textContent = `ID ${job.id} · ${job.original_filename}`;
-  progressBar.style.width = `${job.progress || 0}%`;
+  setProgress(job.progress || 0);
 }
 
-function statusTitle(status) {
+function setProgress(value) {
+  const percent = Math.max(0, Math.min(100, Number(value) || 0));
+  progressBar.style.width = `${percent}%`;
+  progressBar.setAttribute("aria-valuenow", String(percent));
+  progressTrack.setAttribute("aria-valuenow", String(percent));
+  progressLabel.textContent = `${percent}%`;
+}
+
+function statusTitle(status, stage) {
+  if (stage === "extracting_audio") return "Preparando áudio…";
+  if (stage === "chunking_audio") return "Dividindo áudio…";
+  if (stage === "chunks_ready") return "Trechos prontos para transcrição";
   return ({ queued: "Mídia na fila", processing: "Transcrição em andamento", completed: "Transcrição concluída", failed: "Processamento com erro" })[status] || "Status do job";
 }
 
 async function pollJob(jobId) {
+  let keepPolling = true;
   try {
     const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
     const payload = await response.json();
     if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível consultar o job.");
     showJob(payload.job);
+    keepPolling = ["queued", "processing"].includes(payload.job.status);
   } catch (error) {
     jobDescription.textContent = error.message;
   }
-  if (jobTitle.textContent === "Mídia na fila" || jobTitle.textContent === "Transcrição em andamento") {
-    pollTimer = setTimeout(() => pollJob(jobId), 3000);
-  }
+  if (keepPolling) pollTimer = setTimeout(() => pollJob(jobId), 3000);
 }

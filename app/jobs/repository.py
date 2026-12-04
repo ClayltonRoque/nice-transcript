@@ -6,7 +6,14 @@ from app.models import Job, utc_now
 
 def create_job(options: dict, *, job_id: str, media: dict) -> Job:
     """Persiste um job novo na fila lógica, ainda sem iniciar processamento."""
-    job = Job(id=job_id, options=options, status="queued", progress=0, **media)
+    job = Job(
+        id=job_id,
+        options=options,
+        status="queued",
+        current_step="queued",
+        progress=5,
+        **media,
+    )
     db.session.add(job)
     db.session.commit()
     return job
@@ -31,6 +38,13 @@ def save_audio_artifact(job: Job, audio_info: dict, offset_seconds: float) -> Jo
     job.audio_sample_rate = audio_info["sample_rate"]
     job.audio_channels = audio_info["channels"]
     job.audio_prepared_at = utc_now()
+    db.session.commit()
+    return job
+
+
+def save_audio_chunks(job: Job, chunks: list[dict]) -> Job:
+    """Persiste metadados de chunks sem expor caminhos locais na API."""
+    job.chunks = chunks
     db.session.commit()
     return job
 
