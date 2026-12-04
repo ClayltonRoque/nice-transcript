@@ -7,7 +7,7 @@ from rq import Queue
 from workers.tasks import prepare_audio_job
 
 
-def enqueue_audio_preparation(job_id: str) -> None:
+def enqueue_audio_preparation(job_id: str, *, attempt: int = 0) -> None:
     """Enfileira a preparação do áudio sem executar FFmpeg na requisição web."""
     connection = Redis.from_url(current_app.config["REDIS_URL"], socket_connect_timeout=3)
     try:
@@ -16,7 +16,7 @@ def enqueue_audio_preparation(job_id: str) -> None:
         queue.enqueue(
             prepare_audio_job,
             job_id,
-            job_id=f"prepare-audio-{job_id}",
+            job_id=f"prepare-audio-{job_id}-attempt-{attempt}",
             job_timeout=current_app.config["RQ_JOB_TIMEOUT_SECONDS"],
             result_ttl=3600,
             failure_ttl=24 * 3600,

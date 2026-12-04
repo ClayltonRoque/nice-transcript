@@ -25,6 +25,7 @@ SQLITE_JOB_COLUMNS = {
     "detected_language": "VARCHAR(20)",
     "language_probability": "FLOAT",
     "chunks_completed": "INTEGER NOT NULL DEFAULT 0",
+    "retry_count": "INTEGER NOT NULL DEFAULT 0",
 }
 
 

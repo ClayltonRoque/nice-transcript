@@ -16,8 +16,10 @@ const downloadSrt = document.querySelector("#download-srt");
 const downloadTxt = document.querySelector("#download-txt");
 const transcriptPreviewText = document.querySelector("#transcript-preview-text");
 const newJobButton = document.querySelector("#new-job");
+const retryJobButton = document.querySelector("#retry-job");
 let pollTimer;
 let previewJobId;
+let activeJobId;
 
 fileInput.addEventListener("change", () => {
   const file = fileInput.files?.[0];
@@ -59,6 +61,7 @@ form.addEventListener("submit", (event) => {
   progressLabel.textContent = "0%";
   jobStage.textContent = "Enviando arquivo";
   jobResults.hidden = true;
+  retryJobButton.hidden = true;
   previewJobId = undefined;
   submitButton.disabled = true;
 
@@ -95,8 +98,27 @@ newJobButton.addEventListener("click", () => {
   fileName.textContent = "Arraste um arquivo ou procure no dispositivo";
   jobPanel.hidden = true;
   jobResults.hidden = true;
+  retryJobButton.hidden = true;
   previewJobId = undefined;
   fileInput.focus();
+});
+
+retryJobButton.addEventListener("click", async () => {
+  if (!activeJobId) return;
+  retryJobButton.disabled = true;
+  jobTitle.textContent = "Enfileirando nova tentativa…";
+  try {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(activeJobId)}/retry`, { method: "POST" });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível repetir o job.");
+    showJob(payload.job);
+    pollJob(payload.job.id);
+  } catch (error) {
+    jobTitle.textContent = "Não foi possível reenviar";
+    jobDescription.textContent = error.message;
+  } finally {
+    retryJobButton.disabled = false;
+  }
 });
 
 function parseJson(value) {
@@ -115,7 +137,9 @@ function showError(message) {
 }
 
 function showJob(job) {
+  activeJobId = job.id;
   jobResults.hidden = job.status !== "completed";
+  retryJobButton.hidden = !(job.status === "failed" && job.retry_available);
   jobTitle.textContent = statusTitle(job.status, job.current_step);
   if (job.status === "queued" && job.current_step === "extracting_audio") {
     jobDescription.textContent = "O worker está extraindo e normalizando a faixa de áudio.";
@@ -152,6 +176,7 @@ function showJob(job) {
   } else if (job.status === "failed") {
     jobDescription.textContent = job.error_message || "O processamento falhou.";
     jobStage.textContent = "Processamento interrompido";
+    retryJobButton.hidden = !job.retry_available;
   } else {
     jobDescription.textContent = job.error_message || "O estado do processamento foi atualizado.";
     jobStage.textContent = job.current_step || "Processamento em andamento";

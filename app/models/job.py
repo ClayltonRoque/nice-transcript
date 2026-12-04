@@ -43,6 +43,7 @@ class Job(db.Model):
     detected_language = db.Column(db.String(20), nullable=True)
     language_probability = db.Column(db.Float, nullable=True)
     chunks_completed = db.Column(db.Integer, nullable=False, default=0)
+    retry_count = db.Column(db.Integer, nullable=False, default=0)
     progress = db.Column(db.SmallInteger, nullable=False, default=0)
     current_step = db.Column(db.String(80), nullable=True)
     error_message = db.Column(db.String(500), nullable=True)
@@ -75,6 +76,7 @@ class Job(db.Model):
             "audio_sample_rate": self.audio_sample_rate,
             "chunk_count": len(self.chunks or []),
             "chunks_completed": self.chunks_completed,
+            "retry_count": self.retry_count,
             "detected_language": self.detected_language,
             "transcript_segment_count": transcript_count,
             "progress": self.progress,

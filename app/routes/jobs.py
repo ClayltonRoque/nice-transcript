@@ -9,7 +9,14 @@ from uuid import uuid4
 from flask import Blueprint, current_app, jsonify, request, send_file
 from werkzeug.utils import secure_filename
 
-from app.jobs.repository import create_job, delete_job, get_job
+from app.jobs.repository import (
+    clear_job_artifact_metadata,
+    create_job,
+    delete_job,
+    get_job,
+    reset_failed_job_for_retry,
+    set_job_status,
+)
 from pipeline.media_probe import (
     EXTENSION_FORMATS,
     MediaProbeError,
@@ -18,6 +25,7 @@ from pipeline.media_probe import (
 )
 from workers.queue import enqueue_audio_preparation
 from pipeline.export_transcript import render_srt, render_txt
+from storage.cleanup import cleanup_job_directory
 
 
 jobs_bp = Blueprint("jobs", __name__, url_prefix="/api/jobs")
@@ -36,7 +44,54 @@ def get_job_status(job_id: str):
     job = get_job(job_id)
     if job is None:
         return _error("Job não encontrado.", 404)
-    return jsonify(job=job.to_dict()), 200
+    payload = job.to_dict()
+    payload["retry_available"] = (
+        job.status == "failed"
+        and job.retry_count < current_app.config["MAX_JOB_RETRIES"]
+        and bool(job.media_path)
+    )
+    return jsonify(job=payload), 200
+
+
+@jobs_bp.post("/<job_id>/retry")
+def retry_job(job_id: str):
+    """Limpa artefatos parciais e reenfileira um job falho com limite controlado."""
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    if job.status != "failed":
+        return _error("Somente jobs falhos podem ser reenviados.", 409)
+    max_retries = current_app.config["MAX_JOB_RETRIES"]
+    if job.retry_count >= max_retries:
+        return _error("O limite de tentativas deste job foi atingido.", 409)
+
+    try:
+        cleanup_job_directory(
+            job.id,
+            job.media_path,
+            os.path.abspath(current_app.config["UPLOAD_DIR"]),
+            keep_source=True,
+        )
+        clear_job_artifact_metadata(job, keep_source=True, clear_transcript=True)
+        reset_failed_job_for_retry(job, max_retries)
+    except (OSError, ValueError) as exc:
+        current_app.logger.exception("Não foi possível preparar o retry do job %s", job_id)
+        return _error(str(exc), 409)
+
+    try:
+        enqueue_audio_preparation(job.id, attempt=job.retry_count)
+    except Exception:
+        job.retry_count -= 1
+        set_job_status(
+            job,
+            "failed",
+            current_step="failed",
+            error_message="A fila está indisponível; tente novamente mais tarde.",
+        )
+        current_app.logger.exception("Não foi possível reenfileirar o job %s", job_id)
+        return _error("A fila de processamento está indisponível. Tente novamente.", 503)
+
+    return jsonify(job=job.to_dict()), 202
 
 
 @jobs_bp.get("/<job_id>/transcript")

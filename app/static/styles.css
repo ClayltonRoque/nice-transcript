@@ -107,6 +107,8 @@ h1 span { color: #82918d; }
 .transcript-preview pre { max-height: 260px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 5px; background: #131819; color: #dce4df; font: 11px/1.6 'DM Sans', sans-serif; white-space: pre-wrap; }
 .job-meta { margin: 8px 0 0; color: #77837f; font: 10px 'DM Mono', monospace; }
 .text-button { padding: 5px 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; cursor: pointer; }
+.job-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+.job-actions [hidden] { display: none; }
 .page-footer { display: flex; justify-content: space-between; padding: 24px 0 30px; color: #626f6b; font: 10px 'DM Mono', monospace; }
 
 @media (max-width: 720px) {

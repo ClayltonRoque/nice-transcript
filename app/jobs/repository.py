@@ -93,6 +93,51 @@ def complete_transcript_job(job: Job) -> Job:
     )
 
 
+def reset_failed_job_for_retry(job: Job, max_retries: int) -> Job:
+    """Reabre um job falho se ainda houver tentativas disponíveis."""
+    if job.status != "failed":
+        raise ValueError("Somente jobs falhos podem ser reenviados")
+    if job.retry_count >= max_retries:
+        raise ValueError("O limite de tentativas deste job foi atingido")
+
+    job.retry_count += 1
+    job.status = "queued"
+    job.current_step = "queued"
+    job.progress = 5
+    job.error_message = None
+    job.started_at = None
+    job.finished_at = None
+    job.raw_segments = []
+    job.transcript_segments = []
+    job.detected_language = None
+    job.language_probability = None
+    job.chunks_completed = 0
+    db.session.commit()
+    return job
+
+
+def clear_job_artifact_metadata(
+    job: Job,
+    *,
+    keep_source: bool,
+    clear_transcript: bool = False,
+) -> Job:
+    """Remove referências a arquivos derivados já apagados do disco."""
+    job.audio_path = None
+    job.audio_duration_seconds = None
+    job.audio_sample_rate = None
+    job.audio_channels = None
+    job.audio_prepared_at = None
+    job.chunks = []
+    job.raw_segments = []
+    if clear_transcript:
+        job.transcript_segments = []
+    if not keep_source:
+        job.media_path = ""
+    db.session.commit()
+    return job
+
+
 def set_job_status(
     job: Job,
     status: str,
