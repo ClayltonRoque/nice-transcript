@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101416">
+    <title>Nice Transcript — transcreva sua mídia</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+  </head>
+  <body>
+    <main class="shell">
+      <header class="topbar">
+        <a class="brand" href="/" aria-label="Nice Transcript, início">
+          <span class="brand-mark" aria-hidden="true">N</span>
+          <span>nice<span class="brand-light">transcript</span></span>
+        </a>
+        <span class="topbar-note"><span class="status-dot"></span> Transcrição de mídia</span>
+      </header>
+
+      <section class="hero" aria-labelledby="page-title">
+        <p class="eyebrow">ÁUDIO E VÍDEO, EM TEXTO</p>
+        <h1 id="page-title">Suas palavras,<br><span>no tempo certo.</span></h1>
+        <p class="intro">Envie uma gravação e prepare sua transcrição. Você poderá acompanhar o processamento por aqui.</p>
+      </section>
+
+      <section class="workspace" aria-label="Nova transcrição">
+        <form id="upload-form" class="upload-card">
+          <div class="card-heading">
+            <div>
+              <p class="eyebrow">NOVO PROJETO</p>
+              <h2>Escolha sua mídia</h2>
+            </div>
+            <span class="step-count">01 <span>/ 02</span></span>
+          </div>
+
+          <label class="file-drop" for="media-file" id="file-drop">
+            <input id="media-file" name="file" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.mp4,.mov,.mkv,.webm" required>
+            <span class="upload-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14.5v3A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span class="drop-title" id="file-name">Arraste um arquivo ou <strong>procure no dispositivo</strong></span>
+            <span class="drop-note">Áudio ou vídeo · até 250 MB · máximo de 2 horas</span>
+          </label>
+
+          <div class="form-row">
+            <label class="field">
+              <span>Idioma</span>
+              <select name="language">
+                <option value="pt" selected>Português (Brasil)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Exportação</span>
+              <select name="output_format">
+                <option value="srt" selected>Legendas SRT</option>
+                <option value="txt">Texto simples</option>
+              </select>
+            </label>
+          </div>
+
+          <button class="submit-button" type="submit" id="submit-button">
+            <span>Enviar para transcrição</span>
+            <span aria-hidden="true">↗</span>
+          </button>
+          <p class="privacy-note"><span aria-hidden="true">◈</span> Seus arquivos são processados individualmente.</p>
+        </form>
+
+        <aside class="side-panel">
+          <div class="side-top">
+            <p class="eyebrow">COMO FUNCIONA</p>
+            <h2>Do arquivo<br>ao texto.</h2>
+            <p>O fluxo foi pensado para preservar o tempo original da sua mídia.</p>
+          </div>
+          <ol class="steps">
+            <li class="active"><span class="step-icon">↥</span><span><strong>Envie sua mídia</strong><small>Áudio ou vídeo compatível</small></span></li>
+            <li><span class="step-icon">◷</span><span><strong>Acompanhe o job</strong><small>Veja o estado do processamento</small></span></li>
+            <li><span class="step-icon">≡</span><span><strong>Revise e exporte</strong><small>Baixe a transcrição quando pronta</small></span></li>
+          </ol>
+          <div class="side-footer"><span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span>Feito para ouvir com atenção.</span></div>
+        </aside>
+      </section>
+
+      <section id="job-panel" class="job-panel" aria-live="polite" hidden>
+        <div class="job-icon" aria-hidden="true">◷</div>
+        <div class="job-copy">
+          <p class="eyebrow">STATUS DO PROCESSAMENTO</p>
+          <h2 id="job-title">Enviando mídia…</h2>
+          <p id="job-description">Aguarde enquanto o arquivo é validado.</p>
+          <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+          <p id="job-meta" class="job-meta"></p>
+        </div>
+        <button id="new-job" class="text-button" type="button">Novo arquivo</button>
+      </section>
+
+      <footer class="page-footer"><span>Nice Transcript</span><span>Transcrição com timestamps preservados</span></footer>
+    </main>
+  </body>
+</html>

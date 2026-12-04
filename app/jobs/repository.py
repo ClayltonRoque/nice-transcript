@@ -4,9 +4,9 @@ from app.extensions import db
 from app.models import Job, utc_now
 
 
-def create_job(options: dict) -> Job:
+def create_job(options: dict, *, job_id: str, media: dict) -> Job:
     """Persiste um job novo na fila lógica, ainda sem iniciar processamento."""
-    job = Job(options=options, status="queued", progress=0)
+    job = Job(id=job_id, options=options, status="queued", progress=0, **media)
     db.session.add(job)
     db.session.commit()
     return job

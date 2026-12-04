@@ -2,7 +2,8 @@
 
 import os
 
-from flask import Flask
+from flask import Flask, jsonify
+from werkzeug.exceptions import RequestEntityTooLarge
 
 from app.config import Config
 from app.extensions import db
@@ -21,6 +22,16 @@ def create_app(config_class: type[Config] = Config) -> Flask:
         db.create_all()
 
     from app.routes.health import health_bp
+    from app.routes.jobs import jobs_bp
+    from app.routes.web import web_bp
 
     app.register_blueprint(health_bp)
+    app.register_blueprint(jobs_bp)
+    app.register_blueprint(web_bp)
+
+    @app.errorhandler(RequestEntityTooLarge)
+    
+    def handle_request_too_large(_error):
+        return jsonify(error={"message": "O arquivo ultrapassa o limite de tamanho permitido."}), 413
+
     return app

@@ -24,6 +24,13 @@ class Job(db.Model):
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid4()))
     status = db.Column(db.String(20), nullable=False, default="queued", index=True)
     options = db.Column(db.JSON, nullable=False, default=dict)
+    original_filename = db.Column(db.String(255), nullable=False)
+    media_path = db.Column(db.String(1024), nullable=False)
+    media_size_bytes = db.Column(db.BigInteger, nullable=False)
+    media_duration_seconds = db.Column(db.Float, nullable=False)
+    media_format = db.Column(db.String(100), nullable=False)
+    has_video = db.Column(db.Boolean, nullable=False, default=False)
+    audio_stream_index = db.Column(db.Integer, nullable=False)
     progress = db.Column(db.SmallInteger, nullable=False, default=0)
     current_step = db.Column(db.String(80), nullable=True)
     error_message = db.Column(db.String(500), nullable=True)
@@ -40,6 +47,11 @@ class Job(db.Model):
             "id": self.id,
             "status": self.status,
             "options": self.options,
+            "original_filename": self.original_filename,
+            "media_size_bytes": self.media_size_bytes,
+            "media_duration_seconds": self.media_duration_seconds,
+            "media_format": self.media_format,
+            "has_video": self.has_video,
             "progress": self.progress,
             "current_step": self.current_step,
             "error_message": self.error_message,
