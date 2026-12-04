@@ -21,6 +21,7 @@ SQLITE_JOB_COLUMNS = {
     "audio_prepared_at": "DATETIME",
     "chunks": "JSON NOT NULL DEFAULT '[]'",
     "raw_segments": "JSON NOT NULL DEFAULT '[]'",
+    "transcript_segments": "JSON NOT NULL DEFAULT '[]'",
     "detected_language": "VARCHAR(20)",
     "language_probability": "FLOAT",
     "chunks_completed": "INTEGER NOT NULL DEFAULT 0",

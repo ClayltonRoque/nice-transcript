@@ -1,0 +1,103 @@
+"""Junção de segmentos de chunks e correção para o tempo da mídia original."""
+
+from difflib import SequenceMatcher
+
+
+def _normalized_text(text: str) -> str:
+    return "".join(character for character in text.casefold() if character.isalnum())
+
+
+def _quality(segment: dict) -> tuple[float, float]:
+    """Maior log-probabilidade e menor probabilidade de silêncio são melhores."""
+    return (
+        float(segment.get("avg_logprob", float("-inf"))),
+        -float(segment.get("no_speech_probability", 1.0)),
+    )
+
+
+def _is_overlap_duplicate(candidate: dict, existing: dict, overlap: tuple[int, int]) -> bool:
+    overlap_start, overlap_end = overlap
+    candidate_center = (candidate["start_ms"] + candidate["end_ms"]) // 2
+    existing_center = (existing["start_ms"] + existing["end_ms"]) // 2
+    if not (overlap_start - 1000 <= candidate_center <= overlap_end + 1000):
+        return False
+    if not (overlap_start - 1000 <= existing_center <= overlap_end + 1000):
+        return False
+    if abs(candidate_center - existing_center) > max(2500, overlap_end - overlap_start + 1000):
+        return False
+
+    first = _normalized_text(candidate["text"])
+    second = _normalized_text(existing["text"])
+    if first == second:
+        return True
+    if min(len(first), len(second)) < 5:
+        return False
+    return SequenceMatcher(None, first, second).ratio() >= 0.9
+
+
+def merge_segments(job) -> list[dict]:
+    """Deduplica repetições do overlap e aplica offsets de chunk/faixa."""
+    chunks = sorted(job.chunks or [], key=lambda chunk: chunk["index"])
+    chunk_by_index = {chunk["index"]: chunk for chunk in chunks}
+    audio_offset_ms = round((job.audio_offset_seconds or 0.0) * 1000)
+    media_duration_ms = round(job.media_duration_seconds * 1000)
+    merged = []
+
+    raw_segments = sorted(
+        job.raw_segments or [],
+        key=lambda segment: (segment["chunk_index"], segment["start_ms"]),
+    )
+    for raw in raw_segments:
+        chunk = chunk_by_index.get(raw["chunk_index"])
+        if chunk is None:
+            continue
+
+        start_ms = chunk["start_ms"] + int(raw["start_ms"]) + audio_offset_ms
+        end_ms = chunk["start_ms"] + int(raw["end_ms"]) + audio_offset_ms
+        start_ms = max(0, min(start_ms, media_duration_ms))
+        end_ms = max(start_ms, min(end_ms, media_duration_ms))
+        if end_ms <= start_ms:
+            continue
+
+        candidate = {
+            "text": raw["text"].strip(),
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "avg_logprob": raw.get("avg_logprob"),
+            "no_speech_probability": raw.get("no_speech_probability"),
+            "source_chunk_indexes": [raw["chunk_index"]],
+        }
+        previous_chunk = chunk_by_index.get(raw["chunk_index"] - 1)
+        overlap = None
+        if previous_chunk is not None:
+            overlap_start = chunk["start_ms"]
+            overlap_end = previous_chunk["end_ms"]
+            if overlap_end > overlap_start:
+                overlap = (overlap_start + audio_offset_ms, overlap_end + audio_offset_ms)
+
+        duplicate_index = None
+        if overlap is not None:
+            for index in range(len(merged) - 1, -1, -1):
+                existing = merged[index]
+                if raw["chunk_index"] - 1 not in existing["source_chunk_indexes"]:
+                    continue
+                if _is_overlap_duplicate(candidate, existing, overlap):
+                    duplicate_index = index
+                    break
+
+        if duplicate_index is None:
+            merged.append(candidate)
+            continue
+
+        existing = merged[duplicate_index]
+        source_chunks = sorted(set(existing["source_chunk_indexes"] + candidate["source_chunk_indexes"]))
+        if _quality(candidate) > _quality(existing):
+            candidate["source_chunk_indexes"] = source_chunks
+            merged[duplicate_index] = candidate
+        else:
+            existing["source_chunk_indexes"] = source_chunks
+
+    merged.sort(key=lambda segment: (segment["start_ms"], segment["end_ms"]))
+    for index, segment in enumerate(merged):
+        segment["id"] = index + 1
+    return merged

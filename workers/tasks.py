@@ -7,12 +7,14 @@ from app.jobs.repository import (
     get_job,
     save_audio_artifact,
     save_audio_chunks,
+    save_merged_transcript,
     save_chunk_transcription,
     set_job_status,
 )
 from pipeline.audio_extract import extract_audio
 from pipeline.chunk_audio import chunk_audio
 from models.whisper_asr import WhisperASR
+from pipeline.merge_segments import merge_segments
 
 
 def prepare_audio_job(job_id: str) -> dict:
@@ -105,11 +107,19 @@ def prepare_audio_job(job_id: str) -> dict:
                 current_step="transcription_complete",
                 progress=80,
             )
+            set_job_status(
+                job,
+                "processing",
+                current_step="merging_segments",
+                progress=82,
+            )
+            merged_segments = merge_segments(job)
+            save_merged_transcript(job, merged_segments)
             return {
-                "status": "transcription_complete",
+                "status": "merge_complete",
                 "job_id": job_id,
                 "chunk_count": len(chunks),
-                "segment_count": len(job.raw_segments or []),
+                "segment_count": len(merged_segments),
             }
         except Exception:
             app.logger.exception("Falha no pipeline de transcrição do job %s", job_id)

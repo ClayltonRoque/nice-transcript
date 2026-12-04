@@ -36,6 +36,25 @@ def get_job_status(job_id: str):
     return jsonify(job=job.to_dict()), 200
 
 
+@jobs_bp.get("/<job_id>/transcript")
+def get_job_transcript(job_id: str):
+    """Retorna segmentos corrigidos para a linha do tempo da mídia."""
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    if job.current_step != "merge_complete":
+        return jsonify(
+            error={"message": "A transcrição ainda está sendo preparada."},
+            status=job.status,
+            progress=job.progress,
+        ), 409
+    return jsonify(
+        job_id=job.id,
+        language=job.detected_language or job.options.get("language"),
+        segments=job.transcript_segments or [],
+    ), 200
+
+
 @jobs_bp.post("")
 def create_upload_job():
     """Valida e armazena uma mídia, criando um job em estado queued."""

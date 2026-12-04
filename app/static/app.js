@@ -128,6 +128,12 @@ function showJob(job) {
   } else if (job.status === "processing" && job.current_step === "transcription_complete") {
     jobDescription.textContent = `${job.transcript_segment_count} segmentos reconhecidos. Aguardando junção e ajuste dos tempos.`;
     jobStage.textContent = "Etapa 4 de 5 concluída · Preparando junção";
+  } else if (job.status === "processing" && job.current_step === "merging_segments") {
+    jobDescription.textContent = "Removendo repetições do overlap e corrigindo os tempos para a mídia original.";
+    jobStage.textContent = "Etapa 5 de 5 · Junção e correção dos tempos";
+  } else if (job.status === "processing" && job.current_step === "merge_complete") {
+    jobDescription.textContent = `${job.transcript_segment_count} segmentos estão prontos na linha do tempo original.`;
+    jobStage.textContent = "Etapa 5 de 5 concluída · Transcrição pronta para exportação";
   } else if (job.status === "failed") {
     jobDescription.textContent = job.error_message || "O processamento falhou.";
     jobStage.textContent = "Processamento interrompido";
@@ -153,6 +159,8 @@ function statusTitle(status, stage) {
   if (stage === "chunks_ready") return "Trechos prontos para transcrição";
   if (stage === "transcribing") return "Transcrevendo áudio…";
   if (stage === "transcription_complete") return "Reconhecimento concluído";
+  if (stage === "merging_segments") return "Juntando os segmentos…";
+  if (stage === "merge_complete") return "Transcrição pronta";
   return ({ queued: "Mídia na fila", processing: "Transcrição em andamento", completed: "Transcrição concluída", failed: "Processamento com erro" })[status] || "Status do job";
 }
 

@@ -39,6 +39,7 @@ class Job(db.Model):
     audio_prepared_at = db.Column(db.DateTime(timezone=True), nullable=True)
     chunks = db.Column(db.JSON, nullable=False, default=list)
     raw_segments = db.Column(db.JSON, nullable=False, default=list)
+    transcript_segments = db.Column(db.JSON, nullable=False, default=list)
     detected_language = db.Column(db.String(20), nullable=True)
     language_probability = db.Column(db.Float, nullable=True)
     chunks_completed = db.Column(db.Integer, nullable=False, default=0)
@@ -54,6 +55,11 @@ class Job(db.Model):
 
     def to_dict(self) -> dict:
         """Representação serializável do registro, sem dados da mídia."""
+        transcript_count = (
+            len(self.transcript_segments or [])
+            if self.current_step in {"merge_complete", "export_complete"}
+            else len(self.raw_segments or [])
+        )
         return {
             "id": self.id,
             "status": self.status,
@@ -70,7 +76,7 @@ class Job(db.Model):
             "chunk_count": len(self.chunks or []),
             "chunks_completed": self.chunks_completed,
             "detected_language": self.detected_language,
-            "transcript_segment_count": len(self.raw_segments or []),
+            "transcript_segment_count": transcript_count,
             "progress": self.progress,
             "current_step": self.current_step,
             "error_message": self.error_message,

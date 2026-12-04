@@ -72,6 +72,15 @@ def save_chunk_transcription(
     return job
 
 
+def save_merged_transcript(job: Job, segments: list[dict]) -> Job:
+    """Persiste segmentos ordenados no tempo da mídia original."""
+    job.transcript_segments = segments
+    job.current_step = "merge_complete"
+    job.progress = 90
+    db.session.commit()
+    return job
+
+
 def set_job_status(
     job: Job,
     status: str,
