@@ -109,19 +109,25 @@ function showJob(job) {
   jobTitle.textContent = statusTitle(job.status, job.current_step);
   if (job.status === "queued" && job.current_step === "extracting_audio") {
     jobDescription.textContent = "O worker está extraindo e normalizando a faixa de áudio.";
-    jobStage.textContent = "Etapa 2 de 4 · Preparação do áudio";
+    jobStage.textContent = "Etapa 2 de 5 · Preparação do áudio";
   } else if (job.status === "queued" && job.current_step === "chunking_audio") {
     jobDescription.textContent = "Dividindo o áudio em trechos com sobreposição para preservar palavras nas bordas.";
-    jobStage.textContent = "Etapa 3 de 4 · Divisão em trechos";
+    jobStage.textContent = "Etapa 3 de 5 · Divisão em trechos";
   } else if (job.status === "queued" && job.current_step === "chunks_ready") {
     jobDescription.textContent = `${job.chunk_count} trechos prontos. Aguardando a etapa de transcrição.`;
-    jobStage.textContent = "Etapa 3 de 4 concluída · Aguardando transcrição";
+    jobStage.textContent = "Etapa 3 de 5 concluída · Aguardando transcrição";
   } else if (job.status === "queued" && job.audio_prepared) {
     jobDescription.textContent = "Áudio preparado. Aguardando a divisão em trechos.";
-    jobStage.textContent = "Etapa 2 de 4 concluída · Preparação do áudio";
+    jobStage.textContent = "Etapa 2 de 5 concluída · Preparação do áudio";
   } else if (job.status === "queued") {
     jobDescription.textContent = "Arquivo recebido e validado. Aguardando um worker disponível.";
-    jobStage.textContent = "Etapa 1 de 4 · Na fila";
+    jobStage.textContent = "Etapa 1 de 5 · Na fila";
+  } else if (job.status === "processing" && job.current_step === "transcribing") {
+    jobDescription.textContent = `Whisper está transcrevendo os trechos (${job.chunks_completed}/${job.chunk_count}).`;
+    jobStage.textContent = "Etapa 4 de 5 · Reconhecimento de fala";
+  } else if (job.status === "processing" && job.current_step === "transcription_complete") {
+    jobDescription.textContent = `${job.transcript_segment_count} segmentos reconhecidos. Aguardando junção e ajuste dos tempos.`;
+    jobStage.textContent = "Etapa 4 de 5 concluída · Preparando junção";
   } else if (job.status === "failed") {
     jobDescription.textContent = job.error_message || "O processamento falhou.";
     jobStage.textContent = "Processamento interrompido";
@@ -145,6 +151,8 @@ function statusTitle(status, stage) {
   if (stage === "extracting_audio") return "Preparando áudio…";
   if (stage === "chunking_audio") return "Dividindo áudio…";
   if (stage === "chunks_ready") return "Trechos prontos para transcrição";
+  if (stage === "transcribing") return "Transcrevendo áudio…";
+  if (stage === "transcription_complete") return "Reconhecimento concluído";
   return ({ queued: "Mídia na fila", processing: "Transcrição em andamento", completed: "Transcrição concluída", failed: "Processamento com erro" })[status] || "Status do job";
 }
 

@@ -49,6 +49,29 @@ def save_audio_chunks(job: Job, chunks: list[dict]) -> Job:
     return job
 
 
+def save_chunk_transcription(
+    job: Job,
+    segments: list[dict],
+    *,
+    detected_language: str | None,
+    language_probability: float | None,
+    chunks_completed: int,
+    progress: int,
+) -> Job:
+    """Salva os resultados de um chunk e avança o progresso do job."""
+    job.raw_segments = [*(job.raw_segments or []), *segments]
+    job.detected_language = job.detected_language or detected_language
+    if job.language_probability is None:
+        job.language_probability = language_probability
+    job.chunks_completed = chunks_completed
+    job.status = "processing"
+    job.current_step = "transcribing"
+    job.progress = progress
+    job.started_at = job.started_at or utc_now()
+    db.session.commit()
+    return job
+
+
 def set_job_status(
     job: Job,
     status: str,

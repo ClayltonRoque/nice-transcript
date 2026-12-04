@@ -7,14 +7,16 @@ from app.jobs.repository import (
     get_job,
     save_audio_artifact,
     save_audio_chunks,
+    save_chunk_transcription,
     set_job_status,
 )
 from pipeline.audio_extract import extract_audio
 from pipeline.chunk_audio import chunk_audio
+from models.whisper_asr import WhisperASR
 
 
 def prepare_audio_job(job_id: str) -> dict:
-    """Prepara o áudio de um job e persiste progresso e metadados."""
+    """Prepara e transcreve todos os chunks de um job, persistindo o progresso."""
     app = create_app()
     with app.app_context():
         job = get_job(job_id)
@@ -59,9 +61,58 @@ def prepare_audio_job(job_id: str) -> dict:
                 current_step="chunks_ready",
                 progress=40,
             )
-            return {"status": "chunks_ready", "job_id": job_id, "chunk_count": len(chunks)}
+            if not chunks:
+                raise RuntimeError("Nenhum chunk foi criado para a mídia")
+
+            transcriber = WhisperASR(
+                model_name=app.config["WHISPER_MODEL"],
+                device=app.config["WHISPER_DEVICE"],
+                compute_type=app.config["WHISPER_COMPUTE_TYPE"],
+                beam_size=app.config["WHISPER_BEAM_SIZE"],
+                download_root=app.config["WHISPER_DOWNLOAD_ROOT"],
+            )
+            set_job_status(
+                job,
+                "processing",
+                current_step="transcribing",
+                progress=40,
+            )
+            language = job.options.get("language", "pt")
+            for index, chunk in enumerate(chunks):
+                result = transcriber.transcribe_chunk(chunk["path"], language)
+                raw_segments = [
+                    {
+                        **segment,
+                        "chunk_index": chunk["index"],
+                        "chunk_start_ms": chunk["start_ms"],
+                    }
+                    for segment in result["segments"]
+                ]
+                completed = index + 1
+                progress = 40 + round(completed / len(chunks) * 40)
+                save_chunk_transcription(
+                    job,
+                    raw_segments,
+                    detected_language=result["detected_language"],
+                    language_probability=result["language_probability"],
+                    chunks_completed=completed,
+                    progress=progress,
+                )
+
+            set_job_status(
+                job,
+                "processing",
+                current_step="transcription_complete",
+                progress=80,
+            )
+            return {
+                "status": "transcription_complete",
+                "job_id": job_id,
+                "chunk_count": len(chunks),
+                "segment_count": len(job.raw_segments or []),
+            }
         except Exception:
-            app.logger.exception("Falha na preparação de áudio do job %s", job_id)
+            app.logger.exception("Falha no pipeline de transcrição do job %s", job_id)
             set_job_status(
                 job,
                 "failed",
