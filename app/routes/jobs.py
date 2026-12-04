@@ -1,6 +1,7 @@
 """Rotas de criação de jobs de transcrição."""
 
 import os
+import re
 from io import BytesIO
 from pathlib import Path
 from uuid import uuid4
@@ -98,14 +99,14 @@ def create_upload_job():
     mode = request.form.get("mode", "speech").strip().lower()
     backend = request.form.get("asr_backend", "whisper").strip().lower()
     output_format = request.form.get("output_format", "srt").strip().lower()
-    language = request.form.get("language", "pt").strip().lower()
+    language = request.form.get("language", "auto").strip().lower()
     if mode not in ALLOWED_MODES:
         return _error("O MVP aceita apenas o modo 'speech'.", 400)
     if backend not in ALLOWED_BACKENDS:
         return _error("Backend ASR não suportado nesta versão.", 400)
     if output_format not in ALLOWED_OUTPUTS:
         return _error("Formato de saída não suportado nesta versão.", 400)
-    if not language or len(language) > 20:
+    if not re.fullmatch(r"(?:auto|[a-z]{2,3})", language):
         return _error("Idioma inválido.", 400)
 
     job_id = str(uuid4())

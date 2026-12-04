@@ -145,7 +145,8 @@ function showJob(job) {
     jobDescription.textContent = `${job.transcript_segment_count} segmentos estão prontos na linha do tempo original.`;
     jobStage.textContent = "Etapa 5 de 5 concluída · Transcrição pronta para exportação";
   } else if (job.status === "completed") {
-    jobDescription.textContent = `${job.transcript_segment_count} segmentos concluídos. Baixe a transcrição ou revise a prévia.`;
+    const language = job.detected_language ? ` Idioma detectado: ${job.detected_language}.` : "";
+    jobDescription.textContent = `${job.transcript_segment_count} segmentos concluídos.${language} Baixe a transcrição ou revise a prévia.`;
     jobStage.textContent = "Etapas concluídas · TXT e SRT disponíveis";
     showJobResults(job.id);
   } else if (job.status === "failed") {

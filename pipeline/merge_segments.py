@@ -65,6 +65,7 @@ def merge_segments(job) -> list[dict]:
             "end_ms": end_ms,
             "avg_logprob": raw.get("avg_logprob"),
             "no_speech_probability": raw.get("no_speech_probability"),
+            "language": raw.get("detected_language"),
             "source_chunk_indexes": [raw["chunk_index"]],
         }
         previous_chunk = chunk_by_index.get(raw["chunk_index"] - 1)

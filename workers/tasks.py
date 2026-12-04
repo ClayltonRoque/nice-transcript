@@ -54,8 +54,8 @@ def prepare_audio_job(job_id: str) -> dict:
             chunks = chunk_audio(
                 audio_info["path"],
                 str(Path(job.media_path).parent),
-                chunk_seconds=app.config["AUDIO_CHUNK_SECONDS"],
-                overlap_seconds=app.config["AUDIO_CHUNK_OVERLAP_SECONDS"],
+                chunk_seconds=app.config.get("AUDIO_CHUNK_SECONDS", 45),
+                overlap_seconds=app.config.get("AUDIO_CHUNK_OVERLAP_SECONDS", 2),
             )
             save_audio_chunks(job, chunks)
             set_job_status(
@@ -68,11 +68,11 @@ def prepare_audio_job(job_id: str) -> dict:
                 raise RuntimeError("Nenhum chunk foi criado para a mídia")
 
             transcriber = WhisperASR(
-                model_name=app.config["WHISPER_MODEL"],
-                device=app.config["WHISPER_DEVICE"],
-                compute_type=app.config["WHISPER_COMPUTE_TYPE"],
-                beam_size=app.config["WHISPER_BEAM_SIZE"],
-                download_root=app.config["WHISPER_DOWNLOAD_ROOT"],
+                model_name=app.config.get("WHISPER_MODEL", "small"),
+                device=app.config.get("WHISPER_DEVICE", "cpu"),
+                compute_type=app.config.get("WHISPER_COMPUTE_TYPE", "int8"),
+                beam_size=app.config.get("WHISPER_BEAM_SIZE", 5),
+                download_root=app.config.get("WHISPER_DOWNLOAD_ROOT", "models_cache"),
             )
             set_job_status(
                 job,
@@ -80,7 +80,7 @@ def prepare_audio_job(job_id: str) -> dict:
                 current_step="transcribing",
                 progress=40,
             )
-            language = job.options.get("language", "pt")
+            language = job.options.get("language", "auto")
             for index, chunk in enumerate(chunks):
                 result = transcriber.transcribe_chunk(chunk["path"], language)
                 raw_segments = [
@@ -88,6 +88,7 @@ def prepare_audio_job(job_id: str) -> dict:
                         **segment,
                         "chunk_index": chunk["index"],
                         "chunk_start_ms": chunk["start_ms"],
+                        "detected_language": result["detected_language"],
                     }
                     for segment in result["segments"]
                 ]

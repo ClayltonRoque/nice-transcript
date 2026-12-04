@@ -32,8 +32,9 @@ class WhisperASR:
         self.beam_size = beam_size
         self.model = _load_model(model_name, device, compute_type, download_root)
 
-    def transcribe_chunk(self, audio_path: str, language: str) -> dict:
+    def transcribe_chunk(self, audio_path: str, language: str | None = None) -> dict:
         """Retorna segmentos relativos ao início deste chunk, sem offsets globais."""
+        language = None if language is None or language.lower() == "auto" else language
         segments, info = self.model.transcribe(
             audio_path,
             language=language,
