@@ -16,3 +16,7 @@ dependencies = [
     "faster-whisper>=1.2.1,<2.0",
     "av>=11,<19",
 ]
+
+[project.optional-dependencies]
+qwen = ["qwen-asr>=0.0.6"]
+demucs = ["demucs>=4.0.1"]

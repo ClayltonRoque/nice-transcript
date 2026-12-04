@@ -16,8 +16,10 @@ from app.jobs.repository import (
 from pipeline.audio_extract import extract_audio
 from pipeline.chunk_audio import chunk_audio
 from models.whisper_asr import WhisperASR
+from models.qwen3_asr import Qwen3ASR
 from pipeline.merge_segments import merge_segments
 from storage.cleanup import cleanup_job_directory
+from pipeline.vocal_separation import separate_vocals
 
 
 def prepare_audio_job(job_id: str) -> dict:
@@ -47,6 +49,18 @@ def prepare_audio_job(job_id: str) -> dict:
                 timeout_seconds=max(60, app.config["RQ_JOB_TIMEOUT_SECONDS"] - 60),
             )
             save_audio_artifact(job, audio_info, job.audio_offset_seconds or 0.0)
+            inference_audio_path = audio_info["path"]
+            audio_source = "original"
+            if job.options.get("mode") == "music" and job.options.get("separate_vocals"):
+                try:
+                    inference_audio_path = separate_vocals(
+                        audio_info["path"], str(Path(job.media_path).parent),
+                        model=app.config.get("DEMUCS_MODEL", "htdemucs"),
+                        device=app.config.get("DEMUCS_DEVICE", "cpu"),
+                    )
+                    audio_source = "vocal_stem"
+                except Exception:
+                    app.logger.exception("Demucs falhou no job %s; usando áudio original", job_id)
             set_job_status(
                 job,
                 "queued",
@@ -54,7 +68,7 @@ def prepare_audio_job(job_id: str) -> dict:
                 progress=30,
             )
             chunks = chunk_audio(
-                audio_info["path"],
+                inference_audio_path,
                 str(Path(job.media_path).parent),
                 chunk_seconds=app.config.get("AUDIO_CHUNK_SECONDS", 45),
                 overlap_seconds=app.config.get("AUDIO_CHUNK_OVERLAP_SECONDS", 2),
@@ -69,13 +83,20 @@ def prepare_audio_job(job_id: str) -> dict:
             if not chunks:
                 raise RuntimeError("Nenhum chunk foi criado para a mídia")
 
-            transcriber = WhisperASR(
-                model_name=app.config.get("WHISPER_MODEL", "small"),
-                device=app.config.get("WHISPER_DEVICE", "cpu"),
-                compute_type=app.config.get("WHISPER_COMPUTE_TYPE", "int8"),
-                beam_size=app.config.get("WHISPER_BEAM_SIZE", 5),
-                download_root=app.config.get("WHISPER_DOWNLOAD_ROOT", "models_cache"),
-            )
+            if job.options.get("asr_backend") == "qwen3":
+                transcriber = Qwen3ASR(
+                    model_name=app.config.get("QWEN3_MODEL", "Qwen/Qwen3-ASR-0.6B"),
+                    aligner_name=app.config.get("QWEN3_ALIGNER_MODEL", "Qwen/Qwen3-ForcedAligner-0.6B"),
+                    device=app.config.get("QWEN3_DEVICE", "cpu"),
+                )
+            else:
+                transcriber = WhisperASR(
+                    model_name=app.config.get("WHISPER_MODEL", "small"),
+                    device=app.config.get("WHISPER_DEVICE", "cpu"),
+                    compute_type=app.config.get("WHISPER_COMPUTE_TYPE", "int8"),
+                    beam_size=app.config.get("WHISPER_BEAM_SIZE", 5),
+                    download_root=app.config.get("WHISPER_DOWNLOAD_ROOT", "models_cache"),
+                )
             set_job_status(
                 job,
                 "processing",
@@ -91,6 +112,7 @@ def prepare_audio_job(job_id: str) -> dict:
                         "chunk_index": chunk["index"],
                         "chunk_start_ms": chunk["start_ms"],
                         "detected_language": result["detected_language"],
+                        "source": audio_source,
                     }
                     for segment in result["segments"]
                 ]
@@ -118,6 +140,38 @@ def prepare_audio_job(job_id: str) -> dict:
                 progress=82,
             )
             merged_segments = merge_segments(job)
+            for segment in merged_segments:
+                segment["source"] = "asr"
+                segment["audio_source"] = audio_source
+                segment["alignment_status"] = segment.get(
+                    "alignment_status",
+                    "aligned" if job.options.get("asr_backend") == "qwen3" else "asr_timestamp",
+                )
+            known_lyrics = job.options.get("known_lyrics", "").strip()
+            if known_lyrics and job.options.get("asr_backend") == "qwen3":
+                if audio_info["duration_seconds"] <= 300:
+                    try:
+                        language_for_alignment = job.detected_language or language
+                        if language_for_alignment != "auto":
+                            aligned_lyrics = transcriber.align_text(
+                                inference_audio_path, known_lyrics, language_for_alignment
+                            )
+                            offset_ms = round((job.audio_offset_seconds or 0) * 1000)
+                            for word in aligned_lyrics:
+                                word["start_ms"] += offset_ms
+                                word["end_ms"] += offset_ms
+                                word["source"] = "known_lyrics"
+                                word["audio_source"] = audio_source
+                            job.options = {
+                                **job.options,
+                                "known_lyrics_segments": aligned_lyrics,
+                            }
+                        else:
+                            app.logger.warning("Alinhamento da letra ignorado: idioma não identificado no job %s", job_id)
+                    except Exception:
+                        app.logger.exception("Falha ao alinhar a letra fornecida no job %s", job_id)
+                else:
+                    app.logger.warning("Alinhamento da letra ignorado: áudio excede 5 minutos no job %s", job_id)
             save_merged_transcript(job, merged_segments)
             complete_transcript_job(job)
             try:

@@ -60,6 +60,11 @@ h1 span { color: #82918d; }
 .field { display: flex; flex-direction: column; gap: 8px; color: #9aa6a2; font-size: 11px; }
 .field select { width: 100%; padding: 11px 12px; border: 1px solid #35403f; border-radius: 6px; outline: none; background: #14191a; color: #dce4df; font-size: 12px; }
 .field select:focus-visible { border-color: var(--accent-dark); }
+.field textarea { width: 100%; resize: vertical; padding: 11px 12px; border: 1px solid #35403f; border-radius: 6px; outline: none; background: #14191a; color: #dce4df; font: inherit; line-height: 1.5; }
+.field textarea:focus-visible { border-color: var(--accent-dark); }
+.check-field { flex-direction: row; align-items: center; margin: 8px 0 18px; font-size: 12px; }
+.check-field input { accent-color: var(--accent-dark); }
+.lyrics-field { margin-bottom: 20px; }
 .submit-button { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 13px 15px; border: 0; border-radius: 6px; background: var(--accent); color: #172016; font-weight: 700; font-size: 12px; cursor: pointer; transition: background .18s, transform .18s; }
 .submit-button:hover { background: #c5f695; transform: translateY(-1px); }
 .submit-button:disabled { opacity: .65; cursor: wait; transform: none; }

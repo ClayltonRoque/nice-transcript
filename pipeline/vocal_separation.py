@@ -1,0 +1,30 @@
+"""Separação opcional de vocais via executável Demucs."""
+
+import os
+import subprocess
+from pathlib import Path
+
+
+def separate_vocals(audio_path: str, output_dir: str, *, model: str = "htdemucs", device: str = "cpu") -> str:
+    """Retorna o stem vocal em WAV; falhas são tratadas pelo worker como fallback."""
+    root = Path(output_dir) / "demucs"
+    root.mkdir(parents=True, exist_ok=True)
+    command = ["python", "-m", "demucs", "--two-stems=vocals", "-n", model, "-d", device, "-o", str(root), audio_path]
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True, timeout=7200)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as exc:
+        raise RuntimeError("Demucs não conseguiu separar o stem vocal") from exc
+    stems = list(root.glob(f"{model}/**/vocals.wav"))
+    if not stems:
+        raise RuntimeError("Demucs não produziu o stem vocal esperado")
+    normalized = str(Path(output_dir) / "vocals-16khz-mono.wav")
+    try:
+        subprocess.run([
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(stems[0]),
+            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", normalized,
+        ], check=True, capture_output=True, text=True, timeout=1800)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, FileNotFoundError) as exc:
+        raise RuntimeError("Não foi possível normalizar o stem vocal") from exc
+    if not os.path.isfile(normalized) or os.path.getsize(normalized) <= 44:
+        raise RuntimeError("Stem vocal normalizado inválido")
+    return normalized

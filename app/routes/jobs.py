@@ -24,14 +24,14 @@ from pipeline.media_probe import (
     probe_media,
 )
 from workers.queue import enqueue_audio_preparation
-from pipeline.export_transcript import render_srt, render_txt
+from pipeline.export_transcript import render_lrc, render_srt, render_txt
 from storage.cleanup import cleanup_job_directory
 
 
 jobs_bp = Blueprint("jobs", __name__, url_prefix="/api/jobs")
-ALLOWED_MODES = {"speech"}
-ALLOWED_BACKENDS = {"whisper"}
-ALLOWED_OUTPUTS = {"txt", "srt"}
+ALLOWED_MODES = {"speech", "music", "auto"}
+ALLOWED_BACKENDS = {"whisper", "qwen3"}
+ALLOWED_OUTPUTS = {"txt", "srt", "lrc"}
 
 
 def _error(message: str, status: int):
@@ -109,13 +109,16 @@ def get_job_transcript(job_id: str):
     return jsonify(
         job_id=job.id,
         language=job.detected_language or job.options.get("language"),
+        mode=job.options.get("mode", "speech"),
+        known_lyrics=job.options.get("known_lyrics", ""),
+        known_lyrics_segments=job.options.get("known_lyrics_segments", []),
         segments=job.transcript_segments or [],
     ), 200
 
 
 @jobs_bp.get("/<job_id>/export")
 def export_job_transcript(job_id: str):
-    """Baixa a transcrição como TXT ou SRT."""
+    """Baixa a transcrição como TXT, SRT ou LRC."""
     job = get_job(job_id)
     if job is None:
         return _error("Job não encontrado.", 404)
@@ -127,6 +130,9 @@ def export_job_transcript(job_id: str):
         content = render_srt(job.transcript_segments or [])
     elif output_format == "txt":
         content = render_txt(job.transcript_segments or [])
+    elif output_format == "lrc":
+        segments = job.options.get("known_lyrics_segments") or job.transcript_segments or []
+        content = render_lrc(segments, title=Path(job.original_filename).stem)
     else:
         return _error("Formato de exportação não suportado.", 400)
 
@@ -156,13 +162,17 @@ def create_upload_job():
     output_format = request.form.get("output_format", "srt").strip().lower()
     language = request.form.get("language", "auto").strip().lower()
     if mode not in ALLOWED_MODES:
-        return _error("O MVP aceita apenas o modo 'speech'.", 400)
+        return _error("Modo não suportado.", 400)
     if backend not in ALLOWED_BACKENDS:
         return _error("Backend ASR não suportado nesta versão.", 400)
     if output_format not in ALLOWED_OUTPUTS:
         return _error("Formato de saída não suportado nesta versão.", 400)
     if not re.fullmatch(r"(?:auto|[a-z]{2,3})", language):
         return _error("Idioma inválido.", 400)
+    separate_vocals = request.form.get("separate_vocals", "").lower() in {"1", "true", "on", "yes"}
+    known_lyrics = request.form.get("known_lyrics", "").strip()
+    if len(known_lyrics) > 50_000:
+        return _error("A letra informada ultrapassa 50.000 caracteres.", 400)
 
     job_id = str(uuid4())
     upload_root = os.path.abspath(current_app.config["UPLOAD_DIR"])
@@ -187,6 +197,8 @@ def create_upload_job():
             "asr_backend": backend,
             "language": language,
             "output_format": output_format,
+            "separate_vocals": separate_vocals,
+            "known_lyrics": known_lyrics,
         }
         media = {
             "original_filename": original_filename[:255],

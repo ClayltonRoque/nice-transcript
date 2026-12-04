@@ -45,6 +45,23 @@
 
           <div class="form-row">
             <label class="field">
+              <span>Modo</span>
+              <select name="mode">
+                <option value="speech" selected>Fala</option>
+                <option value="music">Música / canto</option>
+                <option value="auto">Automático (fala por padrão)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Modelo de transcrição</span>
+              <select name="asr_backend">
+                <option value="whisper" selected>Whisper</option>
+                <option value="qwen3">Qwen3-ASR</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="field">
               <span>Idioma</span>
               <select name="language">
                 <option value="auto" selected>Detectar idioma original</option>
@@ -67,9 +84,19 @@
               <select name="output_format">
                 <option value="srt" selected>Legendas SRT</option>
                 <option value="txt">Texto simples</option>
+                <option value="lrc">Letra sincronizada LRC</option>
               </select>
             </label>
           </div>
+
+          <label class="field check-field">
+            <input type="checkbox" name="separate_vocals" value="true">
+            <span>Separar vocais com Demucs no modo música</span>
+          </label>
+          <label class="field lyrics-field">
+            <span>Letra conhecida (opcional)</span>
+            <textarea name="known_lyrics" rows="4" maxlength="50000" placeholder="Cole a letra para manter junto ao resultado e preparar o alinhamento"></textarea>
+          </label>
 
           <button class="submit-button" type="submit" id="submit-button">
             <span>Enviar para transcrição</span>
@@ -111,10 +138,15 @@
             <div class="download-links">
               <a id="download-srt" href="#">Baixar SRT <span aria-hidden="true">↓</span></a>
               <a id="download-txt" href="#">Baixar TXT <span aria-hidden="true">↓</span></a>
+              <a id="download-lrc" href="#">Baixar LRC <span aria-hidden="true">↓</span></a>
             </div>
             <details class="transcript-preview">
               <summary>Ver transcrição</summary>
               <pre id="transcript-preview-text"></pre>
+            </details>
+            <details class="transcript-preview" id="lyrics-preview" hidden>
+              <summary>Letra informada e alinhada</summary>
+              <pre id="known-lyrics-preview-text"></pre>
             </details>
           </div>
         </div>

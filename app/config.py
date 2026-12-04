@@ -30,3 +30,8 @@ class Config:
     WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
     WHISPER_BEAM_SIZE = int(os.getenv("WHISPER_BEAM_SIZE", "5"))
     WHISPER_DOWNLOAD_ROOT = os.getenv("WHISPER_DOWNLOAD_ROOT", "models_cache")
+    QWEN3_MODEL = os.getenv("QWEN3_MODEL", "Qwen/Qwen3-ASR-0.6B")
+    QWEN3_ALIGNER_MODEL = os.getenv("QWEN3_ALIGNER_MODEL", "Qwen/Qwen3-ForcedAligner-0.6B")
+    QWEN3_DEVICE = os.getenv("QWEN3_DEVICE", "cpu")
+    DEMUCS_MODEL = os.getenv("DEMUCS_MODEL", "htdemucs")
+    DEMUCS_DEVICE = os.getenv("DEMUCS_DEVICE", "cpu")

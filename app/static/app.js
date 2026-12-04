@@ -14,7 +14,10 @@ const jobStage = document.querySelector("#job-stage");
 const jobResults = document.querySelector("#job-results");
 const downloadSrt = document.querySelector("#download-srt");
 const downloadTxt = document.querySelector("#download-txt");
+const downloadLrc = document.querySelector("#download-lrc");
 const transcriptPreviewText = document.querySelector("#transcript-preview-text");
+const lyricsPreview = document.querySelector("#lyrics-preview");
+const knownLyricsPreviewText = document.querySelector("#known-lyrics-preview-text");
 const newJobButton = document.querySelector("#new-job");
 const retryJobButton = document.querySelector("#retry-job");
 let pollTimer;
@@ -157,8 +160,9 @@ function showJob(job) {
     jobDescription.textContent = "Arquivo recebido e validado. Aguardando um worker disponível.";
     jobStage.textContent = "Etapa 1 de 5 · Na fila";
   } else if (job.status === "processing" && job.current_step === "transcribing") {
-    jobDescription.textContent = `Whisper está transcrevendo os trechos (${job.chunks_completed}/${job.chunk_count}).`;
-    jobStage.textContent = "Etapa 4 de 5 · Reconhecimento de fala";
+    const backend = job.options?.asr_backend === "qwen3" ? "Qwen3-ASR" : "Whisper";
+    jobDescription.textContent = `${backend} está processando os trechos (${job.chunks_completed}/${job.chunk_count}).`;
+    jobStage.textContent = job.options?.mode === "music" ? "Etapa 4 de 5 · Reconhecimento de canto" : "Etapa 4 de 5 · Reconhecimento de fala";
   } else if (job.status === "processing" && job.current_step === "transcription_complete") {
     jobDescription.textContent = `${job.transcript_segment_count} segmentos reconhecidos. Aguardando junção e ajuste dos tempos.`;
     jobStage.textContent = "Etapa 4 de 5 concluída · Preparando junção";
@@ -189,6 +193,7 @@ async function showJobResults(jobId) {
   const encodedId = encodeURIComponent(jobId);
   downloadSrt.href = `/api/jobs/${encodedId}/export?format=srt`;
   downloadTxt.href = `/api/jobs/${encodedId}/export?format=txt`;
+  downloadLrc.href = `/api/jobs/${encodedId}/export?format=lrc`;
   if (previewJobId === jobId) return;
   previewJobId = jobId;
   transcriptPreviewText.textContent = "Carregando transcrição…";
@@ -197,6 +202,10 @@ async function showJobResults(jobId) {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível carregar a transcrição.");
     transcriptPreviewText.textContent = payload.segments.map((segment) => segment.text).join("\n");
+    lyricsPreview.hidden = !payload.known_lyrics;
+    knownLyricsPreviewText.textContent = payload.known_lyrics_segments?.length
+      ? payload.known_lyrics_segments.map((segment) => segment.text).join(" ")
+      : payload.known_lyrics || "A letra foi recebida, mas não há alinhamento disponível para este job.";
   } catch (error) {
     transcriptPreviewText.textContent = error.message;
     previewJobId = undefined;
