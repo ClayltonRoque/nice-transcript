@@ -7,6 +7,8 @@ from pathlib import Path
 from uuid import uuid4
 
 from flask import Blueprint, current_app, jsonify, request, send_file
+from app.extensions import db
+from app.models import Job
 from werkzeug.utils import secure_filename
 
 from app.jobs.repository import (
@@ -106,14 +108,133 @@ def get_job_transcript(job_id: str):
             status=job.status,
             progress=job.progress,
         ), 409
+    known_segments = job.options.get("known_lyrics_segments") or []
+    segment_set = "known_lyrics" if known_segments else "transcript"
+    segments = _segments_with_warnings(known_segments or job.transcript_segments or [])
     return jsonify(
         job_id=job.id,
         language=job.detected_language or job.options.get("language"),
         mode=job.options.get("mode", "speech"),
         known_lyrics=job.options.get("known_lyrics", ""),
         known_lyrics_segments=job.options.get("known_lyrics_segments", []),
-        segments=job.transcript_segments or [],
+        transcript_segments=_segments_with_warnings(job.transcript_segments or []),
+        segment_set=segment_set,
+        segments=segments,
     ), 200
+
+
+@jobs_bp.patch("/<job_id>/transcript")
+def update_job_transcript(job_id: str):
+    """Atualiza texto, tempos e quebras de linha sem alterar proveniência ou confiança."""
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    if job.current_step != "export_complete":
+        return _error("Somente transcrições concluídas podem ser editadas.", 409)
+    if request.content_length and request.content_length > current_app.config["MAX_TRANSCRIPT_EDIT_BYTES"]:
+        return _error("A edição ultrapassa o tamanho máximo permitido.", 413)
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict) or not isinstance(payload.get("segments"), list):
+        return _error("Envie um objeto com a lista 'segments'.", 400)
+    segment_set = payload.get("segment_set", "transcript")
+    if segment_set not in {"transcript", "known_lyrics"}:
+        return _error("'segment_set' inválido.", 400)
+    current_segments = (
+        job.options.get("known_lyrics_segments") or []
+        if segment_set == "known_lyrics" else job.transcript_segments or []
+    )
+    if segment_set == "known_lyrics" and not current_segments:
+        return _error("Este job não tem letra alinhada para editar.", 409)
+    if len(current_segments) > current_app.config["MAX_EDITABLE_SEGMENTS"]:
+        return _error("A transcrição excede o limite de segmentos editáveis.", 413)
+    if len(payload["segments"]) != len(current_segments):
+        return _error("A edição deve manter todos os segmentos existentes.", 400)
+
+    originals = {str(segment.get("id")): segment for segment in current_segments}
+    edited = []
+    seen = set()
+    duration_ms = round(job.media_duration_seconds * 1000)
+    for item in payload["segments"]:
+        if not isinstance(item, dict):
+            return _error("Cada segmento deve ser um objeto.", 400)
+        segment_id = str(item.get("id", ""))
+        original = originals.get(segment_id)
+        if original is None or segment_id in seen:
+            return _error("A lista contém um identificador desconhecido ou repetido.", 400)
+        seen.add(segment_id)
+        text = item.get("text")
+        start_ms, end_ms = item.get("start_ms"), item.get("end_ms")
+        if not isinstance(text, str) or len(text) > 10_000:
+            return _error("O texto deve ser uma string de até 10.000 caracteres.", 400)
+        if (not isinstance(start_ms, int) or isinstance(start_ms, bool)
+                or not isinstance(end_ms, int) or isinstance(end_ms, bool)
+                or start_ms < 0 or end_ms <= start_ms or end_ms > duration_ms):
+            return _error("Os timestamps devem estar dentro da duração da mídia e início < fim.", 400)
+        if "line_break" in item and not isinstance(item["line_break"], bool):
+            return _error("'line_break' deve ser booleano.", 400)
+        edited.append({
+            **original,
+            "text": text.strip(),
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "line_break": item.get("line_break", original.get("line_break", False)),
+            "source": "edit" if text.strip() != str(original.get("text", "")).strip()
+                or start_ms != original.get("start_ms") or end_ms != original.get("end_ms")
+                or item.get("line_break", original.get("line_break", False)) != original.get("line_break", False)
+                else original.get("source", "asr"),
+        })
+    edited.sort(key=lambda segment: (segment["start_ms"], segment["end_ms"]))
+    if segment_set == "known_lyrics":
+        job.options = {**job.options, "known_lyrics_segments": edited}
+    else:
+        job.transcript_segments = edited
+    db.session.commit()
+    return jsonify(segments=_segments_with_warnings(edited), segment_set=segment_set), 200
+
+
+@jobs_bp.delete("/<job_id>")
+def delete_job_route(job_id: str):
+    """Remove job e arquivos associados, se o worker não estiver processando."""
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    if job.status not in {"completed", "failed"}:
+        return _error("Somente jobs concluídos ou falhos podem ser apagados.", 409)
+    upload_root = os.path.abspath(current_app.config["UPLOAD_DIR"])
+    try:
+        cleanup_job_directory(job.id, job.media_path, upload_root, keep_source=False)
+    except (OSError, ValueError) as exc:
+        current_app.logger.exception("Falha ao apagar arquivos do job %s", job_id)
+        return _error("Não foi possível apagar os arquivos associados ao job.", 409)
+    delete_job(job)
+    return "", 204
+
+
+def _segments_with_warnings(segments: list[dict]) -> list[dict]:
+    """Anexa motivos de revisão sem substituir os valores de confiança originais."""
+    result = []
+    previous_text = None
+    for segment in segments:
+        item = dict(segment)
+        flags = list(item.get("uncertainty_flags") or [])
+        confidence = item.get("confidence")
+        if isinstance(confidence, (int, float)) and confidence < 0.5:
+            flags.append("low_confidence")
+        if item.get("avg_logprob") is not None and item["avg_logprob"] < -1.0:
+            flags.append("low_confidence")
+        if item.get("alignment_status") in {"failed", "uncertain", "unaligned"}:
+            flags.append("alignment_uncertain")
+        normalized = "".join(char for char in str(item.get("text", "")).casefold() if char.isalnum())
+        if normalized and normalized == previous_text:
+            flags.append("possible_duplicate")
+        item["uncertainty_flags"] = sorted(set(flags))
+        item.setdefault("line_break", False)
+        item.setdefault("confidence", None)
+        item.setdefault("source", "asr")
+        item.setdefault("alignment_status", "unknown")
+        previous_text = normalized or previous_text
+        result.append(item)
+    return result
 
 
 @jobs_bp.get("/<job_id>/export")
@@ -156,6 +277,9 @@ def create_upload_job():
     extension = Path(original_filename).suffix.lower()
     if extension not in EXTENSION_FORMATS:
         return _error("Formato de arquivo não suportado.", 415)
+    active_jobs = Job.query.filter(Job.status.in_(["queued", "processing"])).count()
+    if active_jobs >= current_app.config["MAX_ACTIVE_JOBS"]:
+        return _error("O limite de jobs ativos foi atingido. Tente novamente mais tarde.", 429)
 
     mode = request.form.get("mode", "speech").strip().lower()
     backend = request.form.get("asr_backend", "whisper").strip().lower()

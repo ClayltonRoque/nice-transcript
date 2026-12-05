@@ -14,6 +14,9 @@ class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-me")
     MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", str(250 * 1024 * 1024)))
     MAX_MEDIA_DURATION_SECONDS = int(os.getenv("MAX_MEDIA_DURATION_SECONDS", "7200"))
+    MAX_ACTIVE_JOBS = int(os.getenv("MAX_ACTIVE_JOBS", "3"))
+    MAX_TRANSCRIPT_EDIT_BYTES = int(os.getenv("MAX_TRANSCRIPT_EDIT_BYTES", str(5 * 1024 * 1024)))
+    MAX_EDITABLE_SEGMENTS = int(os.getenv("MAX_EDITABLE_SEGMENTS", "10000"))
     UPLOAD_DIR = os.getenv("UPLOAD_DIR", "uploads")
     SQLALCHEMY_DATABASE_URI = os.getenv(
         "DATABASE_URL", "sqlite:///nice_transcript.sqlite3"

@@ -9,9 +9,11 @@ def _normalized_text(text: str) -> str:
 
 def _quality(segment: dict) -> tuple[float, float]:
     """Maior log-probabilidade e menor probabilidade de silêncio são melhores."""
+    avg_logprob = segment.get("avg_logprob")
+    no_speech_probability = segment.get("no_speech_probability")
     return (
-        float(segment.get("avg_logprob", float("-inf"))),
-        -float(segment.get("no_speech_probability", 1.0)),
+        float(avg_logprob) if avg_logprob is not None else float("-inf"),
+        -float(no_speech_probability) if no_speech_probability is not None else -1.0,
     )
 
 
@@ -64,9 +66,11 @@ def merge_segments(job) -> list[dict]:
             "start_ms": start_ms,
             "end_ms": end_ms,
             "avg_logprob": raw.get("avg_logprob"),
+            "confidence": raw.get("confidence"),
             "no_speech_probability": raw.get("no_speech_probability"),
             "language": raw.get("detected_language"),
             "audio_source": raw.get("source", "original"),
+            "line_break": False,
             "source_chunk_indexes": [raw["chunk_index"]],
         }
         previous_chunk = chunk_by_index.get(raw["chunk_index"] - 1)

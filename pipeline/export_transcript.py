@@ -46,7 +46,8 @@ def render_lrc(segments: list[dict], *, title: str | None = None) -> str:
         pause = int(segment["start_ms"]) - int(previous["end_ms"]) if previous else 0
         previous_text = str(previous.get("text", "")) if previous else ""
         closes_sentence = previous_text.rstrip().endswith((".", "!", "?", "…"))
-        if not previous or pause > 700 or closes_sentence or sum(len(str(word.get("text", ""))) + 1 for word in groups[-1]) + len(text) > 90:
+        if (not previous or segment.get("line_break") or pause > 700 or closes_sentence
+                or sum(len(str(word.get("text", ""))) + 1 for word in groups[-1]) + len(text) > 90):
             groups.append([segment])
         else:
             groups[-1].append(segment)

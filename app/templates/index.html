@@ -140,18 +140,21 @@
               <a id="download-txt" href="#">Baixar TXT <span aria-hidden="true">↓</span></a>
               <a id="download-lrc" href="#">Baixar LRC <span aria-hidden="true">↓</span></a>
             </div>
-            <details class="transcript-preview">
-              <summary>Ver transcrição</summary>
-              <pre id="transcript-preview-text"></pre>
+            <details class="transcript-preview" id="transcript-editor-panel">
+              <summary id="transcript-editor-title">Revisar e editar segmentos</summary>
+              <p class="editor-help">Edite o texto e os tempos em milissegundos. Marque a quebra para iniciar uma nova linha no LRC.</p>
+              <div id="transcript-editor" class="transcript-editor"></div>
+              <div class="editor-actions"><span id="editor-status" role="status"></span><button id="save-transcript" class="text-button" type="button">Salvar alterações</button></div>
             </details>
-            <details class="transcript-preview" id="lyrics-preview" hidden>
-              <summary>Letra informada e alinhada</summary>
-              <pre id="known-lyrics-preview-text"></pre>
+            <details class="transcript-preview" id="automatic-transcript-panel">
+              <summary>Transcrição automática original</summary>
+              <pre id="transcript-preview-text"></pre>
             </details>
           </div>
         </div>
         <div class="job-actions">
           <button id="retry-job" class="text-button" type="button" hidden>Tentar novamente</button>
+          <button id="delete-job" class="text-button" type="button" hidden>Apagar job</button>
           <button id="new-job" class="text-button" type="button">Novo arquivo</button>
         </div>
       </section>

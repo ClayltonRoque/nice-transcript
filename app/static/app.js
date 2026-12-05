@@ -16,13 +16,18 @@ const downloadSrt = document.querySelector("#download-srt");
 const downloadTxt = document.querySelector("#download-txt");
 const downloadLrc = document.querySelector("#download-lrc");
 const transcriptPreviewText = document.querySelector("#transcript-preview-text");
-const lyricsPreview = document.querySelector("#lyrics-preview");
-const knownLyricsPreviewText = document.querySelector("#known-lyrics-preview-text");
+const transcriptEditor = document.querySelector("#transcript-editor");
+const transcriptEditorTitle = document.querySelector("#transcript-editor-title");
+const editorStatus = document.querySelector("#editor-status");
+const saveTranscriptButton = document.querySelector("#save-transcript");
 const newJobButton = document.querySelector("#new-job");
 const retryJobButton = document.querySelector("#retry-job");
+const deleteJobButton = document.querySelector("#delete-job");
 let pollTimer;
 let previewJobId;
 let activeJobId;
+let editableSegments = [];
+let editableSegmentSet = "transcript";
 
 fileInput.addEventListener("change", () => {
   const file = fileInput.files?.[0];
@@ -65,6 +70,7 @@ form.addEventListener("submit", (event) => {
   jobStage.textContent = "Enviando arquivo";
   jobResults.hidden = true;
   retryJobButton.hidden = true;
+  deleteJobButton.hidden = true;
   previewJobId = undefined;
   submitButton.disabled = true;
 
@@ -95,6 +101,28 @@ form.addEventListener("submit", (event) => {
   request.send(new FormData(form));
 });
 
+deleteJobButton.addEventListener("click", async () => {
+  if (!activeJobId || !window.confirm("Apagar este job e os arquivos que ainda estiverem armazenados?")) return;
+  deleteJobButton.disabled = true;
+  try {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(activeJobId)}`, { method: "DELETE" });
+    if (!response.ok) {
+      const payload = await response.json();
+      throw new Error(payload?.error?.message || "Não foi possível apagar o job.");
+    }
+    clearTimeout(pollTimer);
+    activeJobId = undefined;
+    previewJobId = undefined;
+    jobPanel.hidden = true;
+    form.reset();
+    fileName.textContent = "Arraste um arquivo ou procure no dispositivo";
+  } catch (error) {
+    jobDescription.textContent = error.message;
+  } finally {
+    deleteJobButton.disabled = false;
+  }
+});
+
 newJobButton.addEventListener("click", () => {
   clearTimeout(pollTimer);
   form.reset();
@@ -103,7 +131,39 @@ newJobButton.addEventListener("click", () => {
   jobResults.hidden = true;
   retryJobButton.hidden = true;
   previewJobId = undefined;
+  editableSegments = [];
+  editableSegmentSet = "transcript";
+  transcriptEditor.replaceChildren();
   fileInput.focus();
+});
+
+saveTranscriptButton.addEventListener("click", async () => {
+  if (!activeJobId) return;
+  const payloadSegments = [...transcriptEditor.querySelectorAll(".editor-segment")].map((row) => ({
+    id: row.dataset.segmentId,
+    text: row.querySelector("textarea").value,
+    start_ms: Number(row.querySelector("[data-start]").value),
+    end_ms: Number(row.querySelector("[data-end]").value),
+    line_break: row.querySelector("[data-line-break]").checked,
+  }));
+  saveTranscriptButton.disabled = true;
+  editorStatus.textContent = "Salvando…";
+  try {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(activeJobId)}/transcript`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ segments: payloadSegments, segment_set: editableSegmentSet }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result?.error?.message || "Não foi possível salvar a transcrição.");
+    editableSegments = result.segments;
+    renderTranscriptEditor(editableSegments);
+    editorStatus.textContent = "Alterações salvas.";
+  } catch (error) {
+    editorStatus.textContent = error.message;
+  } finally {
+    saveTranscriptButton.disabled = false;
+  }
 });
 
 retryJobButton.addEventListener("click", async () => {
@@ -143,6 +203,7 @@ function showJob(job) {
   activeJobId = job.id;
   jobResults.hidden = job.status !== "completed";
   retryJobButton.hidden = !(job.status === "failed" && job.retry_available);
+  deleteJobButton.hidden = !["failed", "completed"].includes(job.status);
   jobTitle.textContent = statusTitle(job.status, job.current_step);
   if (job.status === "queued" && job.current_step === "extracting_audio") {
     jobDescription.textContent = "O worker está extraindo e normalizando a faixa de áudio.";
@@ -175,7 +236,7 @@ function showJob(job) {
   } else if (job.status === "completed") {
     const language = job.detected_language ? ` Idioma detectado: ${job.detected_language}.` : "";
     jobDescription.textContent = `${job.transcript_segment_count} segmentos concluídos.${language} Baixe a transcrição ou revise a prévia.`;
-    jobStage.textContent = "Etapas concluídas · TXT e SRT disponíveis";
+    jobStage.textContent = "Etapas concluídas · TXT, SRT e LRC disponíveis";
     showJobResults(job.id);
   } else if (job.status === "failed") {
     jobDescription.textContent = job.error_message || "O processamento falhou.";
@@ -201,15 +262,61 @@ async function showJobResults(jobId) {
     const response = await fetch(`/api/jobs/${encodedId}/transcript`);
     const payload = await response.json();
     if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível carregar a transcrição.");
-    transcriptPreviewText.textContent = payload.segments.map((segment) => segment.text).join("\n");
-    lyricsPreview.hidden = !payload.known_lyrics;
-    knownLyricsPreviewText.textContent = payload.known_lyrics_segments?.length
-      ? payload.known_lyrics_segments.map((segment) => segment.text).join(" ")
-      : payload.known_lyrics || "A letra foi recebida, mas não há alinhamento disponível para este job.";
+    transcriptPreviewText.textContent = (payload.transcript_segments || []).map((segment) => segment.text).join("\n");
+    editableSegments = payload.segments;
+    editableSegmentSet = payload.segment_set || "transcript";
+    transcriptEditorTitle.textContent = editableSegmentSet === "known_lyrics" ? "Revisar e editar letra alinhada" : "Revisar e editar transcrição";
+    renderTranscriptEditor(editableSegments);
   } catch (error) {
     transcriptPreviewText.textContent = error.message;
     previewJobId = undefined;
   }
+}
+
+function renderTranscriptEditor(segments) {
+  const fragment = document.createDocumentFragment();
+  for (const segment of segments) {
+    const row = document.createElement("article");
+    row.className = "editor-segment";
+    row.dataset.segmentId = segment.id;
+    const text = document.createElement("textarea");
+    text.rows = 2;
+    text.maxLength = 10000;
+    text.setAttribute("aria-label", `Texto do segmento ${segment.id}`);
+    text.value = segment.text;
+    const times = document.createElement("div");
+    times.className = "editor-times";
+    for (const [key, value, label] of [["start", segment.start_ms, "Início (ms)"], ["end", segment.end_ms, "Fim (ms)"]]) {
+      const timeLabel = document.createElement("label");
+      timeLabel.textContent = label;
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "0";
+      input.step = "1";
+      input.dataset[key] = "";
+      input.value = value;
+      timeLabel.append(input);
+      times.append(timeLabel);
+    }
+    const footer = document.createElement("div");
+    footer.className = "editor-segment-footer";
+    const lineBreakLabel = document.createElement("label");
+    lineBreakLabel.className = "line-break-label";
+    const lineBreak = document.createElement("input");
+    lineBreak.type = "checkbox";
+    lineBreak.dataset.lineBreak = "";
+    lineBreak.checked = Boolean(segment.line_break);
+    lineBreakLabel.append(lineBreak, document.createTextNode("Nova linha no LRC"));
+    const metadata = document.createElement("span");
+    metadata.className = "segment-metadata";
+    const flags = segment.uncertainty_flags || [];
+    metadata.textContent = `${segment.source || "asr"}${flags.length ? ` · revisar: ${flags.join(", ")}` : ""}`;
+    if (flags.length) row.classList.add("has-warning");
+    footer.append(lineBreakLabel, metadata);
+    row.append(text, times, footer);
+    fragment.append(row);
+  }
+  transcriptEditor.replaceChildren(fragment);
 }
 
 function setProgress(value) {

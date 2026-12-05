@@ -56,6 +56,10 @@ class Job(db.Model):
 
     def to_dict(self) -> dict:
         """Representação serializável do registro, sem dados da mídia."""
+        public_options = {
+            key: value for key, value in (self.options or {}).items()
+            if key not in {"known_lyrics", "known_lyrics_segments"}
+        }
         transcript_count = (
             len(self.transcript_segments or [])
             if self.current_step in {"merge_complete", "export_complete"}
@@ -64,7 +68,7 @@ class Job(db.Model):
         return {
             "id": self.id,
             "status": self.status,
-            "options": self.options,
+            "options": public_options,
             "original_filename": self.original_filename,
             "media_size_bytes": self.media_size_bytes,
             "media_duration_seconds": self.media_duration_seconds,

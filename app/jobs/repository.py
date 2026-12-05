@@ -109,6 +109,10 @@ def reset_failed_job_for_retry(job: Job, max_retries: int) -> Job:
     job.finished_at = None
     job.raw_segments = []
     job.transcript_segments = []
+    job.options = {
+        key: value for key, value in (job.options or {}).items()
+        if key != "known_lyrics_segments"
+    }
     job.detected_language = None
     job.language_probability = None
     job.chunks_completed = 0

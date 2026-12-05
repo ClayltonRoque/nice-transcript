@@ -110,6 +110,20 @@ h1 span { color: #82918d; }
 .transcript-preview { margin-top: 12px; color: #c9d2cd; font-size: 11px; }
 .transcript-preview summary { width: fit-content; color: #9dab9f; cursor: pointer; }
 .transcript-preview pre { max-height: 260px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: 5px; background: #131819; color: #dce4df; font: 11px/1.6 'DM Sans', sans-serif; white-space: pre-wrap; }
+.editor-help { margin: 10px 0; color: #87938f; font-size: 11px; }
+.transcript-editor { display: grid; gap: 10px; max-height: 540px; overflow: auto; padding-right: 4px; }
+.editor-segment { padding: 11px; border: 1px solid #303a3a; border-radius: 7px; background: #14191a; }
+.editor-segment.has-warning { border-color: #846f3c; }
+.editor-segment textarea { width: 100%; resize: vertical; padding: 9px; border: 1px solid #35403f; border-radius: 5px; background: #101516; color: #e9efeb; font: 12px/1.5 'DM Sans', sans-serif; }
+.editor-times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.editor-times label { display: grid; gap: 4px; color: #899695; font-size: 10px; }
+.editor-times input { width: 100%; padding: 7px; border: 1px solid #35403f; border-radius: 5px; background: #101516; color: #e9efeb; }
+.editor-segment-footer, .editor-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 9px; }
+.line-break-label { display: flex; align-items: center; gap: 6px; color: #a5b0ab; font-size: 10px; }
+.line-break-label input { accent-color: var(--accent-dark); }
+.segment-metadata, #editor-status { color: #8a9691; font: 10px 'DM Mono', monospace; }
+.editor-actions { justify-content: flex-end; margin-top: 12px; }
+.editor-actions #editor-status { flex: 1; }
 .job-meta { margin: 8px 0 0; color: #77837f; font: 10px 'DM Mono', monospace; }
 .text-button { padding: 5px 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; cursor: pointer; }
 .job-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }

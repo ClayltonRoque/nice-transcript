@@ -157,7 +157,8 @@ def prepare_audio_job(job_id: str) -> dict:
                                 inference_audio_path, known_lyrics, language_for_alignment
                             )
                             offset_ms = round((job.audio_offset_seconds or 0) * 1000)
-                            for word in aligned_lyrics:
+                            for word_index, word in enumerate(aligned_lyrics, start=1):
+                                word["id"] = word_index
                                 word["start_ms"] += offset_ms
                                 word["end_ms"] += offset_ms
                                 word["source"] = "known_lyrics"
