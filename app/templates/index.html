@@ -62,6 +62,13 @@
           </div>
           <div class="form-row">
             <label class="field">
+              <span>Taxa de amostragem</span>
+              <select name="sample_rate_mode">
+                <option value="16khz" selected>Converter para 16 kHz (recomendado)</option>
+                <option value="original">Manter taxa original (sem conversão para 16 kHz)</option>
+              </select>
+            </label>
+            <label class="field">
               <span>Idioma</span>
               <select name="language">
                 <option value="auto" selected>Detectar idioma original</option>
@@ -88,6 +95,7 @@
               </select>
             </label>
           </div>
+          <p class="field-note">A mídia é extraída em WAV mono. Alguns modelos reamostram internamente; com Demucs, o stem usa a taxa produzida pelo separador.</p>
 
           <label class="field check-field">
             <input type="checkbox" name="separate_vocals" value="true">

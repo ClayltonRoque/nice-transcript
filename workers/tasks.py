@@ -41,11 +41,15 @@ def prepare_audio_job(job_id: str) -> dict:
             progress=15,
         )
         try:
-            output_path = str(Path(job.media_path).parent / "audio-16khz-mono.wav")
+            sample_rate_mode = job.options.get("sample_rate_mode", "16khz")
+            target_sample_rate = 16_000 if sample_rate_mode == "16khz" else None
+            audio_filename = "audio-16khz-mono.wav" if target_sample_rate else "audio-original-rate-mono.wav"
+            output_path = str(Path(job.media_path).parent / audio_filename)
             audio_info = extract_audio(
                 job.media_path,
                 output_path,
                 job.audio_stream_index,
+                target_sample_rate=target_sample_rate,
                 timeout_seconds=max(60, app.config["RQ_JOB_TIMEOUT_SECONDS"] - 60),
             )
             save_audio_artifact(job, audio_info, job.audio_offset_seconds or 0.0)
@@ -57,6 +61,7 @@ def prepare_audio_job(job_id: str) -> dict:
                         audio_info["path"], str(Path(job.media_path).parent),
                         model=app.config.get("DEMUCS_MODEL", "htdemucs"),
                         device=app.config.get("DEMUCS_DEVICE", "cpu"),
+                        target_sample_rate=target_sample_rate,
                     )
                     audio_source = "vocal_stem"
                 except Exception:

@@ -60,6 +60,7 @@ h1 span { color: #82918d; }
 .field { display: flex; flex-direction: column; gap: 8px; color: #9aa6a2; font-size: 11px; }
 .field select { width: 100%; padding: 11px 12px; border: 1px solid #35403f; border-radius: 6px; outline: none; background: #14191a; color: #dce4df; font-size: 12px; }
 .field select:focus-visible { border-color: var(--accent-dark); }
+.field-note { margin: -8px 0 18px; color: #7d8985; font-size: 10px; line-height: 1.5; }
 .field textarea { width: 100%; resize: vertical; padding: 11px 12px; border: 1px solid #35403f; border-radius: 6px; outline: none; background: #14191a; color: #dce4df; font: inherit; line-height: 1.5; }
 .field textarea:focus-visible { border-color: var(--accent-dark); }
 .check-field { flex-direction: row; align-items: center; margin: 8px 0 18px; font-size: 12px; }

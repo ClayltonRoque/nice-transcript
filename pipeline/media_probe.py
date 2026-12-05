@@ -32,7 +32,7 @@ def probe_media(path: str, extension: str) -> dict:
         result = subprocess.run(
             [
                 "ffprobe", "-v", "error", "-show_entries",
-                "format=format_name,duration,start_time:stream=index,codec_type,duration,start_time",
+                "format=format_name,duration,start_time:stream=index,codec_type,duration,start_time,sample_rate",
                 "-of", "json", path,
             ],
             check=False,
@@ -80,10 +80,16 @@ def probe_media(path: str, extension: str) -> dict:
         media_start = 0.0
         audio_start = media_start
 
+    try:
+        sample_rate = int(audio_streams[0]["sample_rate"])
+    except (KeyError, TypeError, ValueError):
+        sample_rate = None
+
     return {
         "format": ",".join(sorted(format_names)),
         "duration_seconds": duration,
         "has_video": any(s.get("codec_type") == "video" for s in streams),
         "audio_stream_index": int(audio_streams[0]["index"]),
         "audio_offset_seconds": max(0.0, audio_start - media_start),
+        "sample_rate": sample_rate,
     }

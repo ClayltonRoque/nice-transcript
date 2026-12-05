@@ -161,6 +161,7 @@ def create_upload_job():
     backend = request.form.get("asr_backend", "whisper").strip().lower()
     output_format = request.form.get("output_format", "srt").strip().lower()
     language = request.form.get("language", "auto").strip().lower()
+    sample_rate_mode = request.form.get("sample_rate_mode", "16khz").strip().lower()
     if mode not in ALLOWED_MODES:
         return _error("Modo não suportado.", 400)
     if backend not in ALLOWED_BACKENDS:
@@ -169,6 +170,8 @@ def create_upload_job():
         return _error("Formato de saída não suportado nesta versão.", 400)
     if not re.fullmatch(r"(?:auto|[a-z]{2,3})", language):
         return _error("Idioma inválido.", 400)
+    if sample_rate_mode not in {"16khz", "original"}:
+        return _error("Taxa de amostragem não suportada.", 400)
     separate_vocals = request.form.get("separate_vocals", "").lower() in {"1", "true", "on", "yes"}
     known_lyrics = request.form.get("known_lyrics", "").strip()
     if len(known_lyrics) > 50_000:
@@ -196,6 +199,7 @@ def create_upload_job():
             "mode": mode,
             "asr_backend": backend,
             "language": language,
+            "sample_rate_mode": sample_rate_mode,
             "output_format": output_format,
             "separate_vocals": separate_vocals,
             "known_lyrics": known_lyrics,

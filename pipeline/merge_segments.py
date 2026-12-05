@@ -9,9 +9,11 @@ def _normalized_text(text: str) -> str:
 
 def _quality(segment: dict) -> tuple[float, float]:
     """Maior log-probabilidade e menor probabilidade de silêncio são melhores."""
+    avg_logprob = segment.get("avg_logprob")
+    no_speech_probability = segment.get("no_speech_probability")
     return (
-        float(segment.get("avg_logprob", float("-inf"))),
-        -float(segment.get("no_speech_probability", 1.0)),
+        float(avg_logprob) if avg_logprob is not None else float("-inf"),
+        -float(no_speech_probability) if no_speech_probability is not None else -1.0,
     )
 
 

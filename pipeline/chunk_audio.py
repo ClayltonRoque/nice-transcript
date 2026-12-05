@@ -32,8 +32,8 @@ def chunk_audio(
     except (OSError, wave.Error) as exc:
         raise AudioChunkingError("O áudio preparado não é um WAV legível") from exc
 
-    if channels != 1 or sample_width != 2 or sample_rate != 16_000 or compression != "NONE":
-        raise AudioChunkingError("O áudio precisa ser PCM mono de 16 kHz")
+    if channels != 1 or sample_width != 2 or sample_rate <= 0 or compression != "NONE":
+        raise AudioChunkingError("O áudio precisa ser PCM mono com taxa válida")
     if frame_count <= 0:
         raise AudioChunkingError("O áudio não contém amostras")
 
