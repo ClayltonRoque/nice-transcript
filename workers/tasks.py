@@ -22,6 +22,7 @@ from pipeline.merge_segments import merge_segments
 from storage.cleanup import cleanup_job_directory
 from pipeline.vocal_separation import separate_vocals
 from pipeline.vad_trim import map_compact_time, trim_silence
+from pipeline.music_vad import trim_music_vocals
 
 
 def prepare_audio_job(job_id: str) -> dict:
@@ -93,6 +94,42 @@ def prepare_audio_job(job_id: str) -> dict:
                 }
                 if not vad_result["trimmed"]:
                     app.logger.warning("Silero VAD não encontrou fala no job %s; usando áudio inteiro", job_id)
+            elif job.options.get("mode") == "music" and audio_source == "vocal_stem":
+                set_job_status(
+                    job,
+                    "queued",
+                    current_step="detecting_vocals",
+                    progress=27,
+                )
+                try:
+                    vocal_result = trim_music_vocals(
+                        audio_info["path"],
+                        inference_audio_path,
+                        str(Path(job.media_path).parent),
+                        threshold=app.config.get("MUSIC_VAD_THRESHOLD", 0.5),
+                        padding_seconds=app.config.get("MUSIC_VAD_PADDING_SECONDS", 1.0),
+                        device=app.config.get("MUSIC_VAD_DEVICE", "cpu"),
+                    )
+                    inference_audio_path = vocal_result["path"]
+                    job.options = {
+                        **job.options,
+                        "vad_status": "music_vocals_trimmed" if vocal_result["trimmed"] else "music_no_vocals_fallback",
+                        "vad_speech_regions": vocal_result["speech_regions"],
+                        "vad_time_map": vocal_result["time_map"],
+                    }
+                    if not vocal_result["trimmed"]:
+                        app.logger.warning(
+                            "Detector não encontrou atividade vocal no job %s; usando stem inteiro", job_id
+                        )
+                except Exception:
+                    app.logger.exception(
+                        "Detector de canto falhou no job %s; usando stem vocal inteiro", job_id
+                    )
+                    job.options = {
+                        **job.options,
+                        "vad_status": "music_detector_fallback",
+                        "vad_time_map": [],
+                    }
             else:
                 job.options = {**job.options, "vad_status": "skipped"}
             edge_padding_ms = 1_000

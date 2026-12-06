@@ -153,6 +153,9 @@ function showJob(job) {
   } else if (job.status === "queued" && job.current_step === "detecting_speech") {
     jobDescription.textContent = "Silero VAD está localizando a fala e preservando 4 segundos de margem ao redor das regiões detectadas.";
     jobStage.textContent = "Etapa 3 de 6 · Detecção e recorte de silêncio";
+  } else if (job.status === "queued" && job.current_step === "detecting_vocals") {
+    jobDescription.textContent = "O detector está localizando canto no stem vocal do Demucs para recortar os trechos sem voz.";
+    jobStage.textContent = "Etapa 3 de 6 · Detecção de canto";
   } else if (job.status === "queued" && job.current_step === "chunks_ready") {
     jobDescription.textContent = `${job.chunk_count} trechos prontos. Aguardando a etapa de transcrição.`;
     jobStage.textContent = "Etapa 4 de 6 concluída · Aguardando transcrição";
@@ -226,6 +229,7 @@ function setProgress(value) {
 function statusTitle(status, stage) {
   if (stage === "extracting_audio") return "Preparando áudio…";
   if (stage === "detecting_speech") return "Detectando fala…";
+  if (stage === "detecting_vocals") return "Detectando vocais…";
   if (stage === "chunking_audio") return "Dividindo áudio…";
   if (stage === "chunks_ready") return "Trechos prontos para transcrição";
   if (stage === "transcribing") return "Transcrevendo áudio…";

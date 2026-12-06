@@ -117,11 +117,11 @@
               </select>
             </label>
           </div>
-          <p class="field-note">O Silero VAD corta silêncio nos modos fala e automático, com margem de 4 s. Música/canto mantém o áudio completo. Alguns modelos reamostram internamente; com Demucs, o stem usa a taxa produzida pelo separador.</p>
+          <p class="field-note">O Silero VAD corta silêncio nos modos fala e automático, com margem de 4 s. No modo música, o detector de canto recorta o stem do Demucs. Alguns modelos reamostram internamente; com Demucs, o stem usa a taxa produzida pelo separador.</p>
 
           <label class="field check-field">
             <input type="checkbox" name="separate_vocals" value="true">
-            <span>Separar vocais com Demucs no modo música</span>
+            <span>Separar vocais com Demucs no modo música (necessário para detectar e recortar trechos sem canto)</span>
           </label>
           <label class="field lyrics-field">
             <span>Letra conhecida (opcional)</span>

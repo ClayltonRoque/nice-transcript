@@ -20,4 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 qwen = ["qwen-asr>=0.0.6"]
-demucs = ["demucs>=4.0.1"]
+demucs = [
+    "demucs>=4.0.1",
+    "elemusic-voicedetect @ git+https://github.com/eleMusicLabs/elemusic-voicedetect.git",
+]
