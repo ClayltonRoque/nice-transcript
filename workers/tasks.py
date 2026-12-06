@@ -6,7 +6,6 @@ from app import create_app
 from app.jobs.repository import (
     get_job,
     complete_transcript_job,
-    clear_job_artifact_metadata,
     save_audio_artifact,
     save_audio_chunks,
     save_merged_transcript,
@@ -19,7 +18,6 @@ from pipeline.audio_padding import add_edge_silence
 from models.whisper_asr import WhisperASR
 from models.qwen3_asr import Qwen3ASR
 from pipeline.merge_segments import merge_segments
-from storage.cleanup import cleanup_job_directory
 from pipeline.vocal_separation import separate_vocals
 from pipeline.vad_trim import map_compact_time, trim_silence
 from pipeline.music_vad import trim_music_vocals
@@ -273,16 +271,6 @@ def prepare_audio_job(job_id: str) -> dict:
                 job.options = {key: value for key, value in job.options.items() if key != "vad_time_map"}
             save_merged_transcript(job, merged_segments)
             complete_transcript_job(job)
-            try:
-                cleanup_job_directory(
-                    job.id,
-                    job.media_path,
-                    app.config["UPLOAD_DIR"],
-                    keep_source=False,
-                )
-                clear_job_artifact_metadata(job, keep_source=False)
-            except Exception:
-                app.logger.exception("Falha ao limpar arquivos do job concluído %s", job_id)
             return {
                 "status": "completed",
                 "job_id": job_id,
@@ -297,19 +285,4 @@ def prepare_audio_job(job_id: str) -> dict:
                 current_step="failed",
                 error_message="Falha ao preparar o áudio. Consulte os logs do worker.",
             )
-            try:
-                keep_source = job.retry_count < app.config["MAX_JOB_RETRIES"]
-                cleanup_job_directory(
-                    job.id,
-                    job.media_path,
-                    app.config["UPLOAD_DIR"],
-                    keep_source=keep_source,
-                )
-                clear_job_artifact_metadata(
-                    job,
-                    keep_source=keep_source,
-                    clear_transcript=True,
-                )
-            except Exception:
-                app.logger.exception("Falha ao limpar arquivos do job falho %s", job_id)
             raise
