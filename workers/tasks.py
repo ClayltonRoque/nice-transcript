@@ -75,7 +75,9 @@ def prepare_audio_job(job_id: str) -> dict:
             chunks = chunk_audio(
                 inference_audio_path,
                 str(Path(job.media_path).parent),
-                chunk_seconds=app.config.get("AUDIO_CHUNK_SECONDS", 45),
+                chunk_seconds=job.options.get(
+                    "chunk_seconds", app.config.get("AUDIO_CHUNK_SECONDS", 45)
+                ),
                 overlap_seconds=app.config.get("AUDIO_CHUNK_OVERLAP_SECONDS", 2),
             )
             save_audio_chunks(job, chunks)

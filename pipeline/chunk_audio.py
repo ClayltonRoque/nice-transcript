@@ -13,13 +13,15 @@ def chunk_audio(
     audio_path: str,
     output_dir: str,
     *,
-    chunk_seconds: int = 45,
+    chunk_seconds: int | None = 45,
     overlap_seconds: int = 2,
 ) -> list[dict]:
     """Cria arquivos WAV sem recodificar e devolve offsets em milissegundos."""
-    if not 30 <= chunk_seconds <= 60:
-        raise ValueError("A duração do chunk deve ficar entre 30 e 60 segundos")
-    if overlap_seconds < 0 or overlap_seconds >= chunk_seconds:
+    if chunk_seconds is not None and not 1 <= chunk_seconds <= 60:
+        raise ValueError(
+            f"A duração do chunk deve ficar entre 1 e 60 segundos (recebido: {chunk_seconds!r})"
+        )
+    if chunk_seconds is not None and (overlap_seconds < 0 or overlap_seconds >= chunk_seconds):
         raise ValueError("O overlap deve ser não negativo e menor que o chunk")
 
     try:
@@ -42,8 +44,8 @@ def chunk_audio(
         shutil.rmtree(chunk_dir)
     os.makedirs(chunk_dir, exist_ok=True)
 
-    chunk_frames = chunk_seconds * sample_rate
-    overlap_frames = overlap_seconds * sample_rate
+    chunk_frames = frame_count if chunk_seconds is None else chunk_seconds * sample_rate
+    overlap_frames = 0 if chunk_seconds is None else overlap_seconds * sample_rate
     stride_frames = chunk_frames - overlap_frames
     chunks = []
 

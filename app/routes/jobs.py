@@ -162,6 +162,13 @@ def create_upload_job():
     output_format = request.form.get("output_format", "srt").strip().lower()
     language = request.form.get("language", "auto").strip().lower()
     sample_rate_mode = request.form.get("sample_rate_mode", "16khz").strip().lower()
+    chunk_seconds_value = request.form.get("chunk_seconds", "45").strip().lower()
+    if chunk_seconds_value == "full":
+        chunk_seconds = None
+    elif chunk_seconds_value in {"10", "15", "30", "45", "60"}:
+        chunk_seconds = int(chunk_seconds_value)
+    else:
+        return _error("Tamanho de chunk inválido.", 400)
     if mode not in ALLOWED_MODES:
         return _error("Modo não suportado.", 400)
     if backend not in ALLOWED_BACKENDS:
@@ -200,6 +207,7 @@ def create_upload_job():
             "asr_backend": backend,
             "language": language,
             "sample_rate_mode": sample_rate_mode,
+            "chunk_seconds": chunk_seconds,
             "output_format": output_format,
             "separate_vocals": separate_vocals,
             "known_lyrics": known_lyrics,
