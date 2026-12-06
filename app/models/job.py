@@ -24,6 +24,7 @@ class Job(db.Model):
     id = db.Column(db.String(36), primary_key=True, default=lambda: str(uuid4()))
     status = db.Column(db.String(20), nullable=False, default="queued", index=True)
     options = db.Column(db.JSON, nullable=False, default=dict)
+    processing_cache_key = db.Column(db.String(64), nullable=True, index=True)
     original_filename = db.Column(db.String(255), nullable=False)
     media_path = db.Column(db.String(1024), nullable=False)
     media_size_bytes = db.Column(db.BigInteger, nullable=False)

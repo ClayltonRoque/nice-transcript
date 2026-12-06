@@ -13,6 +13,7 @@ from app.jobs.repository import (
     clear_job_artifact_metadata,
     create_job,
     delete_job,
+    find_completed_cached_job,
     get_job,
     reset_failed_job_for_retry,
     set_job_status,
@@ -26,6 +27,7 @@ from pipeline.media_probe import (
 from workers.queue import enqueue_audio_preparation
 from pipeline.export_transcript import render_lrc, render_srt, render_txt
 from storage.cleanup import cleanup_job_directory
+from storage.processing_cache import build_processing_cache_key, create_upload_directory_name
 
 
 jobs_bp = Blueprint("jobs", __name__, url_prefix="/api/jobs")
@@ -156,6 +158,9 @@ def create_upload_job():
     extension = Path(original_filename).suffix.lower()
     if extension not in EXTENSION_FORMATS:
         return _error("Formato de arquivo não suportado.", 415)
+    if len(original_filename) > 255:
+        suffix = Path(original_filename).suffix
+        original_filename = f"{Path(original_filename).stem[:255 - len(suffix)]}{suffix}"
 
     mode = request.form.get("mode", "speech").strip().lower()
     backend = request.form.get("asr_backend", "whisper").strip().lower()
@@ -190,9 +195,9 @@ def create_upload_job():
 
     job_id = str(uuid4())
     upload_root = os.path.abspath(current_app.config["UPLOAD_DIR"])
-    job_dir = os.path.join(upload_root, job_id)
+    job_dir = os.path.join(upload_root, create_upload_directory_name(original_filename, job_id))
     os.makedirs(job_dir, mode=0o700, exist_ok=False)
-    media_path = os.path.join(job_dir, f"source{extension}")
+    media_path = os.path.join(job_dir, original_filename)
 
     try:
         media_file.save(media_path)
@@ -217,7 +222,14 @@ def create_upload_job():
             "separate_vocals": separate_vocals,
             "known_lyrics": known_lyrics,
         }
+        processing_cache_key = build_processing_cache_key(media_path, options, current_app.config)
+        cached_job = find_completed_cached_job(processing_cache_key)
+        if cached_job is not None:
+            _remove_job_files(job_dir)
+            return jsonify(job=cached_job.to_dict(), cache_hit=True), 200
+
         media = {
+            "processing_cache_key": processing_cache_key,
             "original_filename": original_filename[:255],
             "media_path": media_path,
             "media_size_bytes": media_size,

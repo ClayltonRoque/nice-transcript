@@ -1,5 +1,7 @@
 """Operações de leitura e escrita do registro de jobs."""
 
+from pathlib import Path
+
 from app.extensions import db
 from app.models import Job, utc_now
 
@@ -22,6 +24,27 @@ def create_job(options: dict, *, job_id: str, media: dict) -> Job:
 def get_job(job_id: str) -> Job | None:
     """Busca um job por identificador."""
     return db.session.get(Job, job_id)
+
+
+def find_completed_cached_job(processing_cache_key: str) -> Job | None:
+    """Encontra resultado concluído cujo arquivo-fonte e artefatos ainda existem."""
+    candidates = (
+        Job.query.filter_by(processing_cache_key=processing_cache_key, status="completed")
+        .order_by(Job.finished_at.desc())
+        .all()
+    )
+    for candidate in candidates:
+        if not candidate.media_path or not Path(candidate.media_path).is_file():
+            continue
+        if not candidate.audio_path or not Path(candidate.audio_path).is_file():
+            continue
+        if not candidate.chunks or any(
+            not chunk.get("path") or not Path(chunk["path"]).is_file()
+            for chunk in candidate.chunks
+        ):
+            continue
+        return candidate
+    return None
 
 
 def delete_job(job: Job) -> None:

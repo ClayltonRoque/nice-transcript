@@ -11,7 +11,7 @@ def cleanup_job_directory(job_id: str, media_path: str, upload_root: str, *, kee
     root = Path(upload_root).resolve()
     source = Path(media_path).resolve()
     job_dir = source.parent
-    if job_dir.name != job_id or job_dir.parent != root:
+    if job_dir.parent != root or not job_dir.name.endswith(f"-{job_id}"):
         raise ValueError("O caminho do job está fora do diretório de uploads esperado")
     if not job_dir.exists():
         return

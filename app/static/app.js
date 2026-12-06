@@ -81,11 +81,15 @@ form.addEventListener("submit", (event) => {
   request.addEventListener("load", () => {
     submitButton.disabled = false;
     const response = parseJson(request.responseText);
-    if (request.status !== 202) {
+    if (![200, 202].includes(request.status)) {
       showError(response?.error?.message || "Não foi possível enviar a mídia.");
       return;
     }
     showJob(response.job);
+    if (response.cache_hit) {
+      jobTitle.textContent = "Resultado existente reutilizado";
+      jobDescription.textContent = "Este arquivo já foi processado com estas configurações. Exibindo o resultado salvo.";
+    }
     if (["queued", "processing"].includes(response.job.status)) pollJob(response.job.id);
   });
   request.addEventListener("error", () => {
