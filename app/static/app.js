@@ -149,10 +149,13 @@ function showJob(job) {
     jobStage.textContent = "Etapa 2 de 5 · Preparação do áudio";
   } else if (job.status === "queued" && job.current_step === "chunking_audio") {
     jobDescription.textContent = "Dividindo o áudio em trechos com sobreposição para preservar palavras nas bordas.";
-    jobStage.textContent = "Etapa 3 de 5 · Divisão em trechos";
+    jobStage.textContent = "Etapa 4 de 6 · Divisão em trechos";
+  } else if (job.status === "queued" && job.current_step === "detecting_speech") {
+    jobDescription.textContent = "Silero VAD está localizando a fala e preservando 4 segundos de margem ao redor das regiões detectadas.";
+    jobStage.textContent = "Etapa 3 de 6 · Detecção e recorte de silêncio";
   } else if (job.status === "queued" && job.current_step === "chunks_ready") {
     jobDescription.textContent = `${job.chunk_count} trechos prontos. Aguardando a etapa de transcrição.`;
-    jobStage.textContent = "Etapa 3 de 5 concluída · Aguardando transcrição";
+    jobStage.textContent = "Etapa 4 de 6 concluída · Aguardando transcrição";
   } else if (job.status === "queued" && job.audio_prepared) {
     jobDescription.textContent = "Áudio preparado. Aguardando a divisão em trechos.";
     jobStage.textContent = "Etapa 2 de 5 concluída · Preparação do áudio";
@@ -162,13 +165,13 @@ function showJob(job) {
   } else if (job.status === "processing" && job.current_step === "transcribing") {
     const backend = job.options?.asr_backend === "qwen3" ? "Qwen3-ASR" : "Whisper";
     jobDescription.textContent = `${backend} está processando os trechos (${job.chunks_completed}/${job.chunk_count}).`;
-    jobStage.textContent = job.options?.mode === "music" ? "Etapa 4 de 5 · Reconhecimento de canto" : "Etapa 4 de 5 · Reconhecimento de fala";
+    jobStage.textContent = job.options?.mode === "music" ? "Etapa 5 de 6 · Reconhecimento de canto" : "Etapa 5 de 6 · Reconhecimento de fala";
   } else if (job.status === "processing" && job.current_step === "transcription_complete") {
     jobDescription.textContent = `${job.transcript_segment_count} segmentos reconhecidos. Aguardando junção e ajuste dos tempos.`;
-    jobStage.textContent = "Etapa 4 de 5 concluída · Preparando junção";
+    jobStage.textContent = "Etapa 5 de 6 concluída · Preparando junção";
   } else if (job.status === "processing" && job.current_step === "merging_segments") {
     jobDescription.textContent = "Removendo repetições do overlap e corrigindo os tempos para a mídia original.";
-    jobStage.textContent = "Etapa 5 de 5 · Junção e correção dos tempos";
+    jobStage.textContent = "Etapa 6 de 6 · Junção e correção dos tempos";
   } else if (job.status === "processing" && job.current_step === "merge_complete") {
     jobDescription.textContent = `${job.transcript_segment_count} segmentos estão prontos na linha do tempo original.`;
     jobStage.textContent = "Etapa 5 de 5 concluída · Transcrição pronta para exportação";
@@ -222,6 +225,7 @@ function setProgress(value) {
 
 function statusTitle(status, stage) {
   if (stage === "extracting_audio") return "Preparando áudio…";
+  if (stage === "detecting_speech") return "Detectando fala…";
   if (stage === "chunking_audio") return "Dividindo áudio…";
   if (stage === "chunks_ready") return "Trechos prontos para transcrição";
   if (stage === "transcribing") return "Transcrevendo áudio…";

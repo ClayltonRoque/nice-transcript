@@ -162,6 +162,10 @@ def create_upload_job():
     output_format = request.form.get("output_format", "srt").strip().lower()
     language = request.form.get("language", "auto").strip().lower()
     sample_rate_mode = request.form.get("sample_rate_mode", "16khz").strip().lower()
+    use_vad_value = request.form.get("use_vad", "true").strip().lower()
+    if use_vad_value not in {"0", "1", "false", "true", "no", "yes", "off", "on"}:
+        return _error("Opção de detecção de fala inválida.", 400)
+    use_vad = use_vad_value in {"1", "true", "yes", "on"}
     chunk_seconds_value = request.form.get("chunk_seconds", "45").strip().lower()
     if chunk_seconds_value == "full":
         chunk_seconds = None
@@ -207,6 +211,7 @@ def create_upload_job():
             "asr_backend": backend,
             "language": language,
             "sample_rate_mode": sample_rate_mode,
+            "use_vad": use_vad,
             "chunk_seconds": chunk_seconds,
             "output_format": output_format,
             "separate_vocals": separate_vocals,

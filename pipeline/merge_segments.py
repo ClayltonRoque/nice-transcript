@@ -1,6 +1,7 @@
 """Junção de segmentos de chunks e correção para o tempo da mídia original."""
 
 from difflib import SequenceMatcher
+from pipeline.vad_trim import map_compact_time
 
 
 def _normalized_text(text: str) -> str:
@@ -56,8 +57,6 @@ def merge_segments(job) -> list[dict]:
 
         start_ms = chunk["start_ms"] + int(raw["start_ms"]) + audio_offset_ms
         end_ms = chunk["start_ms"] + int(raw["end_ms"]) + audio_offset_ms
-        start_ms = max(0, min(start_ms, media_duration_ms))
-        end_ms = max(start_ms, min(end_ms, media_duration_ms))
         if end_ms <= start_ms:
             continue
 
@@ -100,6 +99,24 @@ def merge_segments(job) -> list[dict]:
             merged[duplicate_index] = candidate
         else:
             existing["source_chunk_indexes"] = source_chunks
+
+    time_map = (job.options or {}).get("vad_time_map") or []
+    restored = []
+    for segment in merged:
+        compact_start = segment["start_ms"] - audio_offset_ms
+        compact_end = segment["end_ms"] - audio_offset_ms
+        if time_map:
+            source_start = map_compact_time(compact_start, time_map, is_end=False)
+            source_end = map_compact_time(compact_end, time_map, is_end=True)
+            if source_start is None or source_end is None:
+                continue
+        else:
+            source_start, source_end = compact_start, compact_end
+        segment["start_ms"] = max(0, min(source_start + audio_offset_ms, media_duration_ms))
+        segment["end_ms"] = max(segment["start_ms"], min(source_end + audio_offset_ms, media_duration_ms))
+        if segment["end_ms"] > segment["start_ms"]:
+            restored.append(segment)
+    merged = restored
 
     merged.sort(key=lambda segment: (segment["start_ms"], segment["end_ms"]))
     for index, segment in enumerate(merged):

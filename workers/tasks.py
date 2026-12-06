@@ -20,6 +20,7 @@ from models.qwen3_asr import Qwen3ASR
 from pipeline.merge_segments import merge_segments
 from storage.cleanup import cleanup_job_directory
 from pipeline.vocal_separation import separate_vocals
+from pipeline.vad_trim import map_compact_time, trim_silence
 
 
 def prepare_audio_job(job_id: str) -> dict:
@@ -66,11 +67,38 @@ def prepare_audio_job(job_id: str) -> dict:
                     audio_source = "vocal_stem"
                 except Exception:
                     app.logger.exception("Demucs falhou no job %s; usando áudio original", job_id)
+            use_vad = job.options.get("use_vad", True) and job.options.get("mode", "speech") != "music"
+            if use_vad:
+                set_job_status(
+                    job,
+                    "queued",
+                    current_step="detecting_speech",
+                    progress=27,
+                )
+                vad_result = trim_silence(
+                    inference_audio_path,
+                    str(Path(job.media_path).parent),
+                    padding_seconds=app.config.get("SILERO_VAD_PADDING_SECONDS", 4.0),
+                    threshold=app.config.get("SILERO_VAD_THRESHOLD", 0.5),
+                    min_speech_duration_ms=app.config.get("SILERO_VAD_MIN_SPEECH_MS", 250),
+                    min_silence_duration_ms=app.config.get("SILERO_VAD_MIN_SILENCE_MS", 500),
+                )
+                inference_audio_path = vad_result["path"]
+                job.options = {
+                    **job.options,
+                    "vad_status": "trimmed" if vad_result["trimmed"] else "no_speech_fallback",
+                    "vad_speech_regions": vad_result["speech_regions"],
+                    "vad_time_map": vad_result["time_map"],
+                }
+                if not vad_result["trimmed"]:
+                    app.logger.warning("Silero VAD não encontrou fala no job %s; usando áudio inteiro", job_id)
+            else:
+                job.options = {**job.options, "vad_status": "skipped"}
             set_job_status(
                 job,
                 "queued",
                 current_step="chunking_audio",
-                progress=30,
+                progress=32,
             )
             chunks = chunk_audio(
                 inference_audio_path,
@@ -164,14 +192,23 @@ def prepare_audio_job(job_id: str) -> dict:
                                 inference_audio_path, known_lyrics, language_for_alignment
                             )
                             offset_ms = round((job.audio_offset_seconds or 0) * 1000)
+                            vad_time_map = job.options.get("vad_time_map") or []
+                            restored_lyrics = []
                             for word in aligned_lyrics:
+                                if vad_time_map:
+                                    source_start = map_compact_time(word["start_ms"], vad_time_map, is_end=False)
+                                    source_end = map_compact_time(word["end_ms"], vad_time_map, is_end=True)
+                                    if source_start is None or source_end is None or source_end <= source_start:
+                                        continue
+                                    word["start_ms"], word["end_ms"] = source_start, source_end
                                 word["start_ms"] += offset_ms
                                 word["end_ms"] += offset_ms
                                 word["source"] = "known_lyrics"
                                 word["audio_source"] = audio_source
+                                restored_lyrics.append(word)
                             job.options = {
                                 **job.options,
-                                "known_lyrics_segments": aligned_lyrics,
+                                "known_lyrics_segments": restored_lyrics,
                             }
                         else:
                             app.logger.warning("Alinhamento da letra ignorado: idioma não identificado no job %s", job_id)
@@ -179,6 +216,8 @@ def prepare_audio_job(job_id: str) -> dict:
                         app.logger.exception("Falha ao alinhar a letra fornecida no job %s", job_id)
                 else:
                     app.logger.warning("Alinhamento da letra ignorado: áudio excede 5 minutos no job %s", job_id)
+            if "vad_time_map" in job.options:
+                job.options = {key: value for key, value in job.options.items() if key != "vad_time_map"}
             save_merged_transcript(job, merged_segments)
             complete_transcript_job(job)
             try:
