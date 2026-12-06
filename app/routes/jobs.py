@@ -16,6 +16,7 @@ from app.jobs.repository import (
     find_completed_cached_job,
     get_job,
     reset_failed_job_for_retry,
+    save_chunk_selection,
     set_job_status,
 )
 from pipeline.media_probe import (
@@ -24,7 +25,7 @@ from pipeline.media_probe import (
     MediaProbeUnavailable,
     probe_media,
 )
-from workers.queue import enqueue_audio_preparation
+from workers.queue import enqueue_audio_preparation, enqueue_chunk_transcription
 from pipeline.export_transcript import render_lrc, render_srt, render_txt
 from storage.cleanup import cleanup_job_directory
 from storage.processing_cache import build_processing_cache_key, create_upload_directory_name
@@ -53,6 +54,69 @@ def get_job_status(job_id: str):
         and bool(job.media_path)
     )
     return jsonify(job=payload), 200
+
+
+@jobs_bp.get("/<job_id>/chunks")
+def get_job_chunks(job_id: str):
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    if job.current_step != "chunks_ready":
+        return _error("Os chunks ainda não estão disponíveis para revisão.", 409)
+    return jsonify(chunks=[{
+        "index": chunk["index"], "start_ms": chunk["start_ms"],
+        "end_ms": chunk["end_ms"], "duration_ms": chunk["duration_ms"],
+        "audio_url": f"/api/jobs/{job.id}/chunks/{chunk['index']}/audio",
+    } for chunk in job.chunks or []]), 200
+
+
+@jobs_bp.get("/<job_id>/chunks/<int:index>/audio")
+def get_job_chunk_audio(job_id: str, index: int):
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    chunk = next((item for item in job.chunks or [] if item.get("index") == index), None)
+    if chunk is None:
+        return _error("Chunk não encontrado.", 404)
+    root = Path(job.media_path).parent.resolve()
+    path = Path(chunk.get("path", "")).resolve()
+    if root not in path.parents or not path.is_file():
+        return _error("Áudio do chunk não está disponível.", 404)
+    return send_file(path, mimetype="audio/wav", conditional=True)
+
+
+@jobs_bp.post("/<job_id>/chunks/selection")
+def select_job_chunks(job_id: str):
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    if job.status != "queued" or job.current_step != "chunks_ready":
+        return _error("A seleção só pode ser alterada antes da transcrição.", 409)
+    body = request.get_json(silent=True) or {}
+    submitted = body.get("chunks")
+    if not isinstance(submitted, list) or not submitted:
+        return _error("Selecione pelo menos um chunk.", 400)
+    known = {int(chunk["index"]): chunk for chunk in job.chunks or []}
+    selection, seen = [], set()
+    try:
+        for item in submitted:
+            index, start, end = int(item["index"]), int(item["start_ms"]), int(item["end_ms"])
+            chunk = known.get(index)
+            if chunk is None or index in seen or start < 0 or end <= start or end > int(chunk["duration_ms"]):
+                raise ValueError
+            seen.add(index)
+            selection.append({"index": index, "start_ms": start, "end_ms": end})
+    except (TypeError, ValueError, KeyError):
+        return _error("A seleção contém índices ou intervalos de tempo inválidos.", 400)
+    save_chunk_selection(job, selection)
+    set_job_status(job, "queued", current_step="transcription_queued", progress=40)
+    try:
+        enqueue_chunk_transcription(job.id)
+    except Exception:
+        set_job_status(job, "queued", current_step="chunks_ready", progress=40)
+        current_app.logger.exception("Não foi possível enfileirar a transcrição dos chunks %s", job_id)
+        return _error("A fila de processamento está indisponível. Tente novamente.", 503)
+    return jsonify(job=job.to_dict()), 202
 
 
 @jobs_bp.post("/<job_id>/retry")

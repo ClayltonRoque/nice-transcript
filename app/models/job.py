@@ -59,7 +59,7 @@ class Job(db.Model):
         """Representação serializável do registro, sem dados da mídia."""
         public_options = {
             key: value for key, value in (self.options or {}).items()
-            if key not in {"vad_time_map", "edge_padding_ms"}
+            if key not in {"vad_time_map", "edge_padding_ms", "inference_audio_path", "audio_source", "chunk_selection"}
         }
         transcript_count = (
             len(self.transcript_segments or [])
@@ -80,6 +80,7 @@ class Job(db.Model):
             "audio_offset_seconds": self.audio_offset_seconds,
             "audio_sample_rate": self.audio_sample_rate,
             "chunk_count": len(self.chunks or []),
+            "selected_chunk_count": len((self.options or {}).get("chunk_selection", [])),
             "chunks_completed": self.chunks_completed,
             "retry_count": self.retry_count,
             "detected_language": self.detected_language,

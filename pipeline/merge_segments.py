@@ -55,8 +55,9 @@ def merge_segments(job) -> list[dict]:
         if chunk is None:
             continue
 
-        start_ms = chunk["start_ms"] + int(raw["start_ms"]) + audio_offset_ms
-        end_ms = chunk["start_ms"] + int(raw["end_ms"]) + audio_offset_ms
+        processing_start_ms = int(chunk.get("processing_start_ms", chunk["start_ms"]))
+        start_ms = processing_start_ms + int(raw["start_ms"]) + audio_offset_ms
+        end_ms = processing_start_ms + int(raw["end_ms"]) + audio_offset_ms
         if end_ms <= start_ms:
             continue
 
@@ -72,9 +73,15 @@ def merge_segments(job) -> list[dict]:
         }
         previous_chunk = chunk_by_index.get(raw["chunk_index"] - 1)
         overlap = None
-        if previous_chunk is not None:
-            overlap_start = chunk["start_ms"]
-            overlap_end = previous_chunk["end_ms"]
+        if previous_chunk is not None and previous_chunk.get("selected", True):
+            overlap_start = max(
+                int(chunk.get("processing_start_ms", chunk["start_ms"])),
+                int(previous_chunk.get("processing_start_ms", previous_chunk["start_ms"])),
+            )
+            overlap_end = min(
+                int(chunk.get("processing_end_ms", chunk["end_ms"])),
+                int(previous_chunk.get("processing_end_ms", previous_chunk["end_ms"])),
+            )
             if overlap_end > overlap_start:
                 overlap = (overlap_start + audio_offset_ms, overlap_end + audio_offset_ms)
 

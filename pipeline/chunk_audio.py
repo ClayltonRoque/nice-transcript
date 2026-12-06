@@ -5,6 +5,29 @@ import shutil
 import wave
 
 
+def crop_audio_chunk(audio_path: str, output_path: str, start_ms: int, end_ms: int) -> str:
+    """Grava uma seleção local do WAV preservando o formato PCM original."""
+    if start_ms < 0 or end_ms <= start_ms:
+        raise ValueError("O início e fim do corte do chunk são inválidos")
+    try:
+        with wave.open(audio_path, "rb") as source:
+            rate = source.getframerate()
+            start_frame = round(start_ms * rate / 1000)
+            end_frame = round(end_ms * rate / 1000)
+            if end_frame > source.getnframes() or end_frame <= start_frame:
+                raise ValueError("O corte ultrapassa a duração do chunk")
+            source.setpos(start_frame)
+            frames = source.readframes(end_frame - start_frame)
+            with wave.open(output_path, "wb") as target:
+                target.setnchannels(source.getnchannels())
+                target.setsampwidth(source.getsampwidth())
+                target.setframerate(rate)
+                target.writeframes(frames)
+    except (OSError, wave.Error) as exc:
+        raise AudioChunkingError("Não foi possível cortar o chunk de áudio") from exc
+    return os.path.abspath(output_path)
+
+
 class AudioChunkingError(RuntimeError):
     """O WAV não está no formato esperado ou não pôde ser dividido."""
 

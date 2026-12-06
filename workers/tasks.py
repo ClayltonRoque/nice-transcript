@@ -13,7 +13,7 @@ from app.jobs.repository import (
     set_job_status,
 )
 from pipeline.audio_extract import extract_audio
-from pipeline.chunk_audio import chunk_audio
+from pipeline.chunk_audio import chunk_audio, crop_audio_chunk
 from pipeline.audio_padding import add_edge_silence
 from models.whisper_asr import WhisperASR
 from models.qwen3_asr import Qwen3ASR
@@ -24,14 +24,14 @@ from pipeline.music_vad import trim_music_vocals
 
 
 def prepare_audio_job(job_id: str) -> dict:
-    """Prepara e transcreve todos os chunks de um job, persistindo o progresso."""
+    """Prepara os chunks e aguarda a seleção do usuário."""
     app = create_app()
     with app.app_context():
         job = get_job(job_id)
         if job is None:
             return {"status": "missing", "job_id": job_id}
-        if job.audio_path and job.chunks:
-            return {"status": "already_prepared", "job_id": job_id, "chunk_count": len(job.chunks)}
+        if job.current_step == "chunks_ready" and job.chunks:
+            return {"status": "chunks_ready", "job_id": job_id, "chunk_count": len(job.chunks)}
         if job.status != "queued":
             return {"status": job.status, "job_id": job_id}
 
@@ -152,131 +152,16 @@ def prepare_audio_job(job_id: str) -> dict:
                 overlap_seconds=app.config.get("AUDIO_CHUNK_OVERLAP_SECONDS", 2),
             )
             save_audio_chunks(job, chunks)
-            set_job_status(
-                job,
-                "queued",
-                current_step="chunks_ready",
-                progress=40,
-            )
             if not chunks:
                 raise RuntimeError("Nenhum chunk foi criado para a mídia")
 
-            if job.options.get("asr_backend") == "qwen3":
-                transcriber = Qwen3ASR(
-                    model_name=app.config.get("QWEN3_MODEL", "Qwen/Qwen3-ASR-0.6B"),
-                    aligner_name=app.config.get("QWEN3_ALIGNER_MODEL", "Qwen/Qwen3-ForcedAligner-0.6B"),
-                    device=app.config.get("QWEN3_DEVICE", "cpu"),
-                )
-            else:
-                transcriber = WhisperASR(
-                    model_name=app.config.get("WHISPER_MODEL", "small"),
-                    device=app.config.get("WHISPER_DEVICE", "cpu"),
-                    compute_type=app.config.get("WHISPER_COMPUTE_TYPE", "int8"),
-                    beam_size=app.config.get("WHISPER_BEAM_SIZE", 5),
-                    download_root=app.config.get("WHISPER_DOWNLOAD_ROOT", "models_cache"),
-                )
-            set_job_status(
-                job,
-                "processing",
-                current_step="transcribing",
-                progress=40,
-            )
-            language = job.options.get("language", "auto")
-            for index, chunk in enumerate(chunks):
-                result = transcriber.transcribe_chunk(chunk["path"], language)
-                raw_segments = [
-                    {
-                        **segment,
-                        "chunk_index": chunk["index"],
-                        "chunk_start_ms": chunk["start_ms"],
-                        "detected_language": result["detected_language"],
-                        "source": audio_source,
-                    }
-                    for segment in result["segments"]
-                ]
-                completed = index + 1
-                progress = 40 + round(completed / len(chunks) * 40)
-                save_chunk_transcription(
-                    job,
-                    raw_segments,
-                    detected_language=result["detected_language"],
-                    language_probability=result["language_probability"],
-                    chunks_completed=completed,
-                    progress=progress,
-                )
-
-            set_job_status(
-                job,
-                "processing",
-                current_step="transcription_complete",
-                progress=80,
-            )
-            set_job_status(
-                job,
-                "processing",
-                current_step="merging_segments",
-                progress=82,
-            )
-            merged_segments = merge_segments(job)
-            for segment in merged_segments:
-                segment["source"] = "asr"
-                segment["audio_source"] = audio_source
-                segment["alignment_status"] = segment.get(
-                    "alignment_status",
-                    "aligned" if job.options.get("asr_backend") == "qwen3" else "asr_timestamp",
-                )
-            known_lyrics = job.options.get("known_lyrics", "").strip()
-            if known_lyrics and job.options.get("asr_backend") == "qwen3":
-                if audio_info["duration_seconds"] <= 300:
-                    try:
-                        language_for_alignment = job.detected_language or language
-                        if language_for_alignment != "auto":
-                            aligned_lyrics = transcriber.align_text(
-                                inference_audio_path, known_lyrics, language_for_alignment
-                            )
-                            offset_ms = round((job.audio_offset_seconds or 0) * 1000)
-                            vad_time_map = job.options.get("vad_time_map") or []
-                            edge_padding_ms = int(job.options.get("edge_padding_ms", 0))
-                            restored_lyrics = []
-                            for word in aligned_lyrics:
-                                compact_start = word["start_ms"] - edge_padding_ms
-                                compact_end = word["end_ms"] - edge_padding_ms
-                                if vad_time_map:
-                                    source_start = map_compact_time(compact_start, vad_time_map, is_end=False)
-                                    source_end = map_compact_time(compact_end, vad_time_map, is_end=True)
-                                    if source_start is None or source_end is None or source_end <= source_start:
-                                        continue
-                                else:
-                                    source_start, source_end = compact_start, compact_end
-                                if source_start < 0 or source_end <= source_start:
-                                    continue
-                                word["start_ms"] = min(source_start + offset_ms, round(job.media_duration_seconds * 1000))
-                                word["end_ms"] = min(source_end + offset_ms, round(job.media_duration_seconds * 1000))
-                                if word["end_ms"] <= word["start_ms"]:
-                                    continue
-                                word["source"] = "known_lyrics"
-                                word["audio_source"] = audio_source
-                                restored_lyrics.append(word)
-                            job.options = {
-                                **job.options,
-                                "known_lyrics_segments": restored_lyrics,
-                            }
-                        else:
-                            app.logger.warning("Alinhamento da letra ignorado: idioma não identificado no job %s", job_id)
-                    except Exception:
-                        app.logger.exception("Falha ao alinhar a letra fornecida no job %s", job_id)
-                else:
-                    app.logger.warning("Alinhamento da letra ignorado: áudio excede 5 minutos no job %s", job_id)
-            if "vad_time_map" in job.options:
-                job.options = {key: value for key, value in job.options.items() if key != "vad_time_map"}
-            save_merged_transcript(job, merged_segments)
-            complete_transcript_job(job)
-            return {
-                "status": "completed",
-                "job_id": job_id,
-                "chunk_count": len(chunks),
-                "segment_count": len(merged_segments),
+            job.options = {
+                **job.options,
+                "inference_audio_path": inference_audio_path,
+                "audio_source": audio_source,
             }
+            set_job_status(job, "queued", current_step="chunks_ready", progress=40)
+            return {"status": "chunks_ready", "job_id": job_id, "chunk_count": len(chunks)}
         except Exception:
             app.logger.exception("Falha no pipeline de transcrição do job %s", job_id)
             set_job_status(
@@ -285,4 +170,131 @@ def prepare_audio_job(job_id: str) -> dict:
                 current_step="failed",
                 error_message="Falha ao preparar o áudio. Consulte os logs do worker.",
             )
+            raise
+
+
+def transcribe_selected_chunks(job_id: str) -> dict:
+    """Transcreve somente os trechos e intervalos selecionados pelo usuário."""
+    app = create_app()
+    with app.app_context():
+        job = get_job(job_id)
+        if job is None:
+            return {"status": "missing", "job_id": job_id}
+        if job.current_step != "transcription_queued":
+            return {"status": job.current_step, "job_id": job_id}
+        try:
+            selection = {int(item["index"]): item for item in job.options.get("chunk_selection", [])}
+            chunks = []
+            selected_dir = Path(job.media_path).parent / "chunks-selected"
+            selected_dir.mkdir(exist_ok=True)
+            for chunk in job.chunks or []:
+                item = selection.get(int(chunk["index"]))
+                updated = {**chunk, "selected": item is not None}
+                if item is not None:
+                    start_ms, end_ms = int(item["start_ms"]), int(item["end_ms"])
+                    selected_path = selected_dir / f"chunk_{int(chunk['index']):04d}.wav"
+                    updated.update({
+                        "selection_start_ms": start_ms,
+                        "selection_end_ms": end_ms,
+                        "processing_start_ms": int(chunk["start_ms"]) + start_ms,
+                        "processing_end_ms": int(chunk["start_ms"]) + end_ms,
+                        "selected_path": crop_audio_chunk(chunk["path"], str(selected_path), start_ms, end_ms),
+                    })
+                chunks.append(updated)
+            job.chunks = chunks
+            set_job_status(job, "processing", current_step="preparing_selected_chunks", progress=42)
+
+            config = app.config
+            if job.options.get("asr_backend") == "qwen3":
+                transcriber = Qwen3ASR(
+                    model_name=config.get("QWEN3_MODEL", "Qwen/Qwen3-ASR-0.6B"),
+                    aligner_name=config.get("QWEN3_ALIGNER_MODEL", "Qwen/Qwen3-ForcedAligner-0.6B"),
+                    device=config.get("QWEN3_DEVICE", "cpu"),
+                )
+            else:
+                transcriber = WhisperASR(
+                    model_name=config.get("WHISPER_MODEL", "small"),
+                    device=config.get("WHISPER_DEVICE", "cpu"),
+                    compute_type=config.get("WHISPER_COMPUTE_TYPE", "int8"),
+                    beam_size=config.get("WHISPER_BEAM_SIZE", 5),
+                    download_root=config.get("WHISPER_DOWNLOAD_ROOT", "models_cache"),
+                )
+            selected_chunks = [chunk for chunk in chunks if chunk.get("selected")]
+            set_job_status(job, "processing", current_step="transcribing", progress=45)
+            language = job.options.get("language", "auto")
+            audio_source = job.options.get("audio_source", "original")
+            job.raw_segments = []
+            for index, chunk in enumerate(selected_chunks):
+                result = transcriber.transcribe_chunk(chunk["selected_path"], language)
+                raw_segments = [{
+                    **segment,
+                    "chunk_index": chunk["index"],
+                    "chunk_start_ms": chunk["start_ms"],
+                    "detected_language": result["detected_language"],
+                    "source": audio_source,
+                } for segment in result["segments"]]
+                save_chunk_transcription(
+                    job, raw_segments,
+                    detected_language=result["detected_language"],
+                    language_probability=result["language_probability"],
+                    chunks_completed=index + 1,
+                    progress=45 + round((index + 1) / len(selected_chunks) * 35),
+                )
+            set_job_status(job, "processing", current_step="transcription_complete", progress=82)
+            set_job_status(job, "processing", current_step="merging_segments", progress=85)
+            merged_segments = merge_segments(job)
+            for segment in merged_segments:
+                segment["source"] = "asr"
+                segment["audio_source"] = audio_source
+                segment["alignment_status"] = "aligned" if job.options.get("asr_backend") == "qwen3" else "asr_timestamp"
+
+            known_lyrics = job.options.get("known_lyrics", "").strip()
+            full_selection = len(selected_chunks) == len(chunks) and all(
+                chunk.get("selection_start_ms", 0) == 0
+                and chunk.get("selection_end_ms", chunk["duration_ms"]) == chunk["duration_ms"]
+                for chunk in selected_chunks
+            )
+            if (
+                known_lyrics
+                and job.options.get("asr_backend") == "qwen3"
+                and full_selection
+                and job.media_duration_seconds <= 300
+            ):
+                # Letra conhecida é alinhada ao áudio integral preparado; seleções parciais não
+                # correspondem à mesma linha do tempo e, portanto, não podem usar esse alinhamento.
+                if (job.detected_language or language) != "auto":
+                    try:
+                        aligned = transcriber.align_text(
+                            job.options["inference_audio_path"], known_lyrics,
+                            job.detected_language or language,
+                        )
+                        offset_ms = round((job.audio_offset_seconds or 0) * 1000)
+                        time_map = job.options.get("vad_time_map") or []
+                        edge = int(job.options.get("edge_padding_ms", 0))
+                        restored = []
+                        for word in aligned:
+                            compact_start, compact_end = word["start_ms"] - edge, word["end_ms"] - edge
+                            source_start = map_compact_time(compact_start, time_map, is_end=False) if time_map else compact_start
+                            source_end = map_compact_time(compact_end, time_map, is_end=True) if time_map else compact_end
+                            if source_start is None or source_end is None or source_end <= source_start:
+                                continue
+                            word["start_ms"] = max(0, source_start + offset_ms)
+                            word["end_ms"] = min(source_end + offset_ms, round(job.media_duration_seconds * 1000))
+                            word.update(source="known_lyrics", audio_source=audio_source)
+                            restored.append(word)
+                        job.options = {**job.options, "known_lyrics_segments": restored}
+                    except Exception:
+                        app.logger.exception("Falha ao alinhar a letra fornecida no job %s", job_id)
+                else:
+                    app.logger.warning("Alinhamento da letra ignorado: idioma não identificado no job %s", job_id)
+            elif known_lyrics and job.options.get("asr_backend") == "qwen3":
+                app.logger.info("Alinhamento da letra ignorado por limite de duração ou seleção parcial no job %s", job_id)
+
+            job.options = {key: value for key, value in job.options.items() if key != "vad_time_map"}
+            save_merged_transcript(job, merged_segments)
+            complete_transcript_job(job)
+            return {"status": "completed", "job_id": job_id, "chunk_count": len(selected_chunks), "segment_count": len(merged_segments)}
+        except Exception:
+            app.logger.exception("Falha ao transcrever chunks selecionados no job %s", job_id)
+            set_job_status(job, "failed", current_step="failed", error_message="Falha ao transcrever os trechos selecionados. Consulte os logs do worker.")
             raise

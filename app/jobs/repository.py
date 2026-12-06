@@ -72,6 +72,15 @@ def save_audio_chunks(job: Job, chunks: list[dict]) -> Job:
     return job
 
 
+def save_chunk_selection(job: Job, selection: list[dict]) -> Job:
+    """Persiste os índices e cortes locais escolhidos antes do ASR."""
+    job.options = {**job.options, "chunk_selection": selection}
+    job.raw_segments = []
+    job.chunks_completed = 0
+    db.session.commit()
+    return job
+
+
 def save_chunk_transcription(
     job: Job,
     segments: list[dict],
@@ -135,6 +144,10 @@ def reset_failed_job_for_retry(job: Job, max_retries: int) -> Job:
     job.detected_language = None
     job.language_probability = None
     job.chunks_completed = 0
+    job.options = {
+        key: value for key, value in (job.options or {}).items()
+        if key not in {"inference_audio_path", "audio_source", "chunk_selection"}
+    }
     db.session.commit()
     return job
 

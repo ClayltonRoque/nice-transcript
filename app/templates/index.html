@@ -186,6 +186,21 @@
         </div>
       </section>
 
+      <section id="chunk-review" class="chunk-review" hidden aria-labelledby="chunk-review-title">
+        <div class="card-heading">
+          <div>
+            <p class="eyebrow">REVISÃO DO ÁUDIO</p>
+            <h2 id="chunk-review-title">Escolha os trechos para transcrever</h2>
+            <p class="review-note">Ouça cada chunk, desmarque os que não quer processar e ajuste início e fim em segundos. Os tempos são relativos ao chunk.</p>
+          </div>
+        </div>
+        <div id="chunk-list" class="chunk-list"></div>
+        <button id="transcribe-selected" class="submit-button" type="button">
+          <span>Transcrever chunks selecionados</span><span aria-hidden="true">↗</span>
+        </button>
+        <p id="selection-error" class="selection-error" role="alert" hidden></p>
+      </section>
+
       <footer class="page-footer"><span>Nice Transcript</span><span>Transcrição com timestamps preservados</span></footer>
     </main>
   </body>

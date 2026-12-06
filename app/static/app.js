@@ -20,9 +20,14 @@ const lyricsPreview = document.querySelector("#lyrics-preview");
 const knownLyricsPreviewText = document.querySelector("#known-lyrics-preview-text");
 const newJobButton = document.querySelector("#new-job");
 const retryJobButton = document.querySelector("#retry-job");
+const chunkReview = document.querySelector("#chunk-review");
+const chunkList = document.querySelector("#chunk-list");
+const transcribeSelectedButton = document.querySelector("#transcribe-selected");
+const selectionError = document.querySelector("#selection-error");
 let pollTimer;
 let previewJobId;
 let activeJobId;
+let reviewJobId;
 
 fileInput.addEventListener("change", () => {
   const file = fileInput.files?.[0];
@@ -66,6 +71,8 @@ form.addEventListener("submit", (event) => {
   jobResults.hidden = true;
   retryJobButton.hidden = true;
   previewJobId = undefined;
+  reviewJobId = undefined;
+  chunkReview.hidden = true;
   submitButton.disabled = true;
 
   const request = new XMLHttpRequest();
@@ -104,10 +111,39 @@ newJobButton.addEventListener("click", () => {
   form.reset();
   fileName.textContent = "Arraste um arquivo ou procure no dispositivo";
   jobPanel.hidden = true;
+  chunkReview.hidden = true;
   jobResults.hidden = true;
   retryJobButton.hidden = true;
   previewJobId = undefined;
   fileInput.focus();
+});
+
+transcribeSelectedButton.addEventListener("click", async () => {
+  if (!reviewJobId) return;
+  const selected = [...chunkList.querySelectorAll(".chunk-card")]
+    .filter((card) => card.querySelector("input[type=checkbox]").checked)
+    .map((card) => ({
+      index: Number(card.dataset.index),
+      start_ms: Math.round(Number(card.querySelector("[name=start]").value) * 1000),
+      end_ms: Math.round(Number(card.querySelector("[name=end]").value) * 1000),
+    }));
+  selectionError.hidden = true;
+  transcribeSelectedButton.disabled = true;
+  try {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(reviewJobId)}/chunks/selection`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chunks: selected }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível enviar a seleção.");
+    chunkReview.hidden = true;
+    showJob(payload.job);
+    pollJob(payload.job.id);
+  } catch (error) {
+    selectionError.textContent = error.message;
+    selectionError.hidden = false;
+  } finally {
+    transcribeSelectedButton.disabled = false;
+  }
 });
 
 retryJobButton.addEventListener("click", async () => {
@@ -161,8 +197,9 @@ function showJob(job) {
     jobDescription.textContent = "O detector está localizando canto no stem vocal do Demucs para recortar os trechos sem voz.";
     jobStage.textContent = "Etapa 3 de 6 · Detecção de canto";
   } else if (job.status === "queued" && job.current_step === "chunks_ready") {
-    jobDescription.textContent = `${job.chunk_count} trechos prontos. Aguardando a etapa de transcrição.`;
-    jobStage.textContent = "Etapa 4 de 6 concluída · Aguardando transcrição";
+    jobDescription.textContent = `${job.chunk_count} trechos prontos. Ouça e escolha os trechos antes de iniciar a transcrição.`;
+    jobStage.textContent = "Revisão manual · Transcrição ainda não iniciada";
+    loadChunkReview(job.id);
   } else if (job.status === "queued" && job.audio_prepared) {
     jobDescription.textContent = "Áudio preparado. Aguardando a divisão em trechos.";
     jobStage.textContent = "Etapa 2 de 5 concluída · Preparação do áudio";
@@ -171,8 +208,12 @@ function showJob(job) {
     jobStage.textContent = "Etapa 1 de 5 · Na fila";
   } else if (job.status === "processing" && job.current_step === "transcribing") {
     const backend = job.options?.asr_backend === "qwen3" ? "Qwen3-ASR" : "Whisper";
-    jobDescription.textContent = `${backend} está processando os trechos (${job.chunks_completed}/${job.chunk_count}).`;
+    const selectedCount = job.selected_chunk_count || job.chunk_count;
+    jobDescription.textContent = `${backend} está processando os trechos selecionados (${job.chunks_completed}/${selectedCount}).`;
     jobStage.textContent = job.options?.mode === "music" ? "Etapa 5 de 6 · Reconhecimento de canto" : "Etapa 5 de 6 · Reconhecimento de fala";
+  } else if (job.status === "processing" && job.current_step === "preparing_selected_chunks") {
+    jobDescription.textContent = "Aplicando os cortes escolhidos e preparando os áudios para transcrição.";
+    jobStage.textContent = "Preparando trechos selecionados";
   } else if (job.status === "processing" && job.current_step === "transcription_complete") {
     jobDescription.textContent = `${job.transcript_segment_count} segmentos reconhecidos. Aguardando junção e ajuste dos tempos.`;
     jobStage.textContent = "Etapa 5 de 6 concluída · Preparando junção";
@@ -197,6 +238,63 @@ function showJob(job) {
   }
   jobMeta.textContent = `ID ${job.id} · ${job.original_filename}`;
   setProgress(job.progress || 0);
+  if (!(job.status === "queued" && job.current_step === "chunks_ready")) chunkReview.hidden = true;
+}
+
+async function loadChunkReview(jobId) {
+  if (reviewJobId === jobId) return;
+  reviewJobId = jobId;
+  selectionError.hidden = true;
+  chunkList.replaceChildren();
+  try {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/chunks`);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível carregar os chunks.");
+    for (const chunk of payload.chunks) {
+      const card = document.createElement("article");
+      card.className = "chunk-card";
+      card.dataset.index = String(chunk.index);
+      const heading = document.createElement("div");
+      heading.className = "chunk-heading";
+      const checkboxLabel = document.createElement("label");
+      checkboxLabel.className = "chunk-check";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = true;
+      const title = document.createElement("strong");
+      title.textContent = `Chunk ${chunk.index + 1}`;
+      checkboxLabel.append(checkbox, title);
+      const range = document.createElement("span");
+      range.textContent = `${(chunk.start_ms / 1000).toFixed(2)}s – ${(chunk.end_ms / 1000).toFixed(2)}s no áudio`;
+      heading.append(checkboxLabel, range);
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.preload = "none";
+      audio.src = chunk.audio_url;
+      const controls = document.createElement("div");
+      controls.className = "chunk-times";
+      for (const [name, label, value] of [["start", "Início (s)", 0], ["end", "Fim (s)", chunk.duration_ms / 1000]]) {
+        const field = document.createElement("label");
+        field.textContent = label;
+        const input = document.createElement("input");
+        input.name = name;
+        input.type = "number";
+        input.min = "0";
+        input.max = String(chunk.duration_ms / 1000);
+        input.step = "0.01";
+        input.value = String(value);
+        field.append(input);
+        controls.append(field);
+      }
+      card.append(heading, audio, controls);
+      chunkList.append(card);
+    }
+    chunkReview.hidden = false;
+  } catch (error) {
+    selectionError.textContent = error.message;
+    selectionError.hidden = false;
+    chunkReview.hidden = false;
+  }
 }
 
 async function showJobResults(jobId) {
@@ -236,6 +334,8 @@ function statusTitle(status, stage) {
   if (stage === "detecting_vocals") return "Detectando vocais…";
   if (stage === "chunking_audio") return "Dividindo áudio…";
   if (stage === "chunks_ready") return "Trechos prontos para transcrição";
+  if (stage === "transcription_queued") return "Transcrição na fila";
+  if (stage === "preparing_selected_chunks") return "Preparando trechos selecionados…";
   if (stage === "transcribing") return "Transcrevendo áudio…";
   if (stage === "transcription_complete") return "Reconhecimento concluído";
   if (stage === "merging_segments") return "Juntando os segmentos…";
@@ -251,7 +351,8 @@ async function pollJob(jobId) {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível consultar o job.");
     showJob(payload.job);
-    keepPolling = ["queued", "processing"].includes(payload.job.status);
+    keepPolling = ["queued", "processing"].includes(payload.job.status)
+      && !(payload.job.status === "queued" && payload.job.current_step === "chunks_ready");
   } catch (error) {
     jobDescription.textContent = error.message;
   }

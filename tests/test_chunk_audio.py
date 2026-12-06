@@ -3,10 +3,27 @@ import unittest
 import wave
 from pathlib import Path
 
-from pipeline.chunk_audio import chunk_audio
+from pipeline.chunk_audio import chunk_audio, crop_audio_chunk
 
 
 class ChunkAudioTests(unittest.TestCase):
+    def test_crop_audio_chunk_writes_selected_local_interval(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source_path = Path(temp_dir) / "source.wav"
+            target_path = Path(temp_dir) / "selected.wav"
+            samples = b"".join(value.to_bytes(2, "little", signed=True) for value in range(1000))
+            with wave.open(str(source_path), "wb") as audio:
+                audio.setnchannels(1)
+                audio.setsampwidth(2)
+                audio.setframerate(1000)
+                audio.writeframes(samples)
+
+            crop_audio_chunk(str(source_path), str(target_path), 250, 750)
+
+            with wave.open(str(target_path), "rb") as cropped:
+                self.assertEqual(cropped.getnframes(), 500)
+                self.assertEqual(cropped.readframes(2), samples[500:504])
+
     def test_accepts_chunk_durations_below_thirty_seconds(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             source_path = Path(temp_dir) / "source.wav"
