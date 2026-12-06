@@ -100,11 +100,13 @@ def merge_segments(job) -> list[dict]:
         else:
             existing["source_chunk_indexes"] = source_chunks
 
-    time_map = (job.options or {}).get("vad_time_map") or []
+    options = job.options or {}
+    time_map = options.get("vad_time_map") or []
+    edge_padding_ms = int(options.get("edge_padding_ms", 0))
     restored = []
     for segment in merged:
-        compact_start = segment["start_ms"] - audio_offset_ms
-        compact_end = segment["end_ms"] - audio_offset_ms
+        compact_start = segment["start_ms"] - audio_offset_ms - edge_padding_ms
+        compact_end = segment["end_ms"] - audio_offset_ms - edge_padding_ms
         if time_map:
             source_start = map_compact_time(compact_start, time_map, is_end=False)
             source_end = map_compact_time(compact_end, time_map, is_end=True)

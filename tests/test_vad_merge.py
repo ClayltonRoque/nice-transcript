@@ -15,7 +15,7 @@ class VadTimestampMappingTests(unittest.TestCase):
                 {"chunk_index": 0, "start_ms": 8_000, "end_ms": 9_000, "text": "primeiro"},
                 {"chunk_index": 1, "start_ms": 0, "end_ms": 1_000, "text": "segundo"},
             ],
-            options={"vad_time_map": [
+            options={"edge_padding_ms": 1_000, "vad_time_map": [
                 {"output_start_ms": 0, "output_end_ms": 10_000, "source_start_ms": 36_000, "source_end_ms": 46_000},
                 {"output_start_ms": 10_000, "output_end_ms": 20_000, "source_start_ms": 200_000, "source_end_ms": 210_000},
             ]},
@@ -27,5 +27,18 @@ class VadTimestampMappingTests(unittest.TestCase):
 
         self.assertEqual(
             [(segment["start_ms"], segment["end_ms"]) for segment in result],
-            [(44_000, 45_000), (203_000, 204_000)],
+            [(43_000, 44_000), (202_000, 203_000)],
         )
+
+    def test_merge_removes_synthetic_edge_silence_from_timestamps(self):
+        job = SimpleNamespace(
+            chunks=[{"index": 0, "start_ms": 0, "end_ms": 12_000}],
+            raw_segments=[{"chunk_index": 0, "start_ms": 2_000, "end_ms": 3_000, "text": "fala"}],
+            options={"edge_padding_ms": 1_000},
+            audio_offset_seconds=0,
+            media_duration_seconds=10,
+        )
+
+        result = merge_segments(job)
+
+        self.assertEqual((result[0]["start_ms"], result[0]["end_ms"]), (1_000, 2_000))

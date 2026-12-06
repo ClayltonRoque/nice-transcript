@@ -58,7 +58,7 @@ class Job(db.Model):
         """Representação serializável do registro, sem dados da mídia."""
         public_options = {
             key: value for key, value in (self.options or {}).items()
-            if key != "vad_time_map"
+            if key not in {"vad_time_map", "edge_padding_ms"}
         }
         transcript_count = (
             len(self.transcript_segments or [])

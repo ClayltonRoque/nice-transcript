@@ -15,6 +15,7 @@ from app.jobs.repository import (
 )
 from pipeline.audio_extract import extract_audio
 from pipeline.chunk_audio import chunk_audio
+from pipeline.audio_padding import add_edge_silence
 from models.whisper_asr import WhisperASR
 from models.qwen3_asr import Qwen3ASR
 from pipeline.merge_segments import merge_segments
@@ -94,6 +95,13 @@ def prepare_audio_job(job_id: str) -> dict:
                     app.logger.warning("Silero VAD não encontrou fala no job %s; usando áudio inteiro", job_id)
             else:
                 job.options = {**job.options, "vad_status": "skipped"}
+            edge_padding_ms = 1_000
+            inference_audio_path = add_edge_silence(
+                inference_audio_path,
+                str(Path(job.media_path).parent),
+                seconds=edge_padding_ms / 1000,
+            )
+            job.options = {**job.options, "edge_padding_ms": edge_padding_ms}
             set_job_status(
                 job,
                 "queued",
@@ -193,16 +201,24 @@ def prepare_audio_job(job_id: str) -> dict:
                             )
                             offset_ms = round((job.audio_offset_seconds or 0) * 1000)
                             vad_time_map = job.options.get("vad_time_map") or []
+                            edge_padding_ms = int(job.options.get("edge_padding_ms", 0))
                             restored_lyrics = []
                             for word in aligned_lyrics:
+                                compact_start = word["start_ms"] - edge_padding_ms
+                                compact_end = word["end_ms"] - edge_padding_ms
                                 if vad_time_map:
-                                    source_start = map_compact_time(word["start_ms"], vad_time_map, is_end=False)
-                                    source_end = map_compact_time(word["end_ms"], vad_time_map, is_end=True)
+                                    source_start = map_compact_time(compact_start, vad_time_map, is_end=False)
+                                    source_end = map_compact_time(compact_end, vad_time_map, is_end=True)
                                     if source_start is None or source_end is None or source_end <= source_start:
                                         continue
-                                    word["start_ms"], word["end_ms"] = source_start, source_end
-                                word["start_ms"] += offset_ms
-                                word["end_ms"] += offset_ms
+                                else:
+                                    source_start, source_end = compact_start, compact_end
+                                if source_start < 0 or source_end <= source_start:
+                                    continue
+                                word["start_ms"] = min(source_start + offset_ms, round(job.media_duration_seconds * 1000))
+                                word["end_ms"] = min(source_end + offset_ms, round(job.media_duration_seconds * 1000))
+                                if word["end_ms"] <= word["start_ms"]:
+                                    continue
                                 word["source"] = "known_lyrics"
                                 word["audio_source"] = audio_source
                                 restored_lyrics.append(word)
