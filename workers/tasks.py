@@ -78,7 +78,7 @@ def prepare_audio_job(job_id: str) -> dict:
                 vad_result = trim_silence(
                     inference_audio_path,
                     str(Path(job.media_path).parent),
-                    padding_seconds=app.config.get("SILERO_VAD_PADDING_SECONDS", 4.0),
+                    padding_seconds=app.config.get("SILERO_VAD_PADDING_SECONDS", 0.5),
                     threshold=app.config.get("SILERO_VAD_THRESHOLD", 0.5),
                     min_speech_duration_ms=app.config.get("SILERO_VAD_MIN_SPEECH_MS", 250),
                     min_silence_duration_ms=app.config.get("SILERO_VAD_MIN_SILENCE_MS", 500),
@@ -111,7 +111,14 @@ def prepare_audio_job(job_id: str) -> dict:
                     inference_audio_path = vocal_result["path"]
                     job.options = {
                         **job.options,
-                        "vad_status": "music_vocals_trimmed" if vocal_result["trimmed"] else "music_no_vocals_fallback",
+                        "vad_status": (
+                            "music_vocals_trimmed"
+                            if vocal_result["trimmed"] and vocal_result.get("detector") == "elemusic"
+                            else "music_vocals_energy_trimmed"
+                            if vocal_result["trimmed"]
+                            else "music_no_vocals_fallback"
+                        ),
+                        "vad_detector": vocal_result.get("detector"),
                         "vad_speech_regions": vocal_result["speech_regions"],
                         "vad_time_map": vocal_result["time_map"],
                     }
@@ -207,7 +214,7 @@ def transcribe_selected_chunks(job_id: str) -> dict:
             config = app.config
             if job.options.get("asr_backend") == "qwen3":
                 transcriber = Qwen3ASR(
-                    model_name=config.get("QWEN3_MODEL", "Qwen/Qwen3-ASR-0.6B"),
+                    model_name=config.get("QWEN3_MODEL", "Qwen/Qwen3-ASR-1.7B"),
                     aligner_name=config.get("QWEN3_ALIGNER_MODEL", "Qwen/Qwen3-ForcedAligner-0.6B"),
                     device=config.get("QWEN3_DEVICE", "cpu"),
                 )

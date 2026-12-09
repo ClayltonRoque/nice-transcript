@@ -40,7 +40,7 @@ def trim_silence(
     audio_path: str,
     output_dir: str,
     *,
-    padding_seconds: float = 4.0,
+    padding_seconds: float = 0.5,
     threshold: float = 0.5,
     min_speech_duration_ms: int = 250,
     min_silence_duration_ms: int = 500,

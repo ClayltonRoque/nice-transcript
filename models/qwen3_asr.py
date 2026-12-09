@@ -1,4 +1,4 @@
-"""Adaptador opcional para Qwen3-ASR e alinhamento de timestamps."""
+"""Adaptador para Qwen3-ASR e alinhamento de timestamps."""
 
 
 LANGUAGE_NAMES = {
@@ -9,12 +9,12 @@ LANGUAGE_NAMES = {
 
 
 class Qwen3ASR:
-    def __init__(self, model_name="Qwen/Qwen3-ASR-0.6B", aligner_name="Qwen/Qwen3-ForcedAligner-0.6B", device="cpu"):
+    def __init__(self, model_name="Qwen/Qwen3-ASR-1.7B", aligner_name="Qwen/Qwen3-ForcedAligner-0.6B", device="cpu"):
         try:
             import torch
             from qwen_asr import Qwen3ASRModel
         except ImportError as exc:
-            raise RuntimeError("Backend Qwen3 indisponível. Instale o extra qwen.") from exc
+            raise RuntimeError("Qwen3-ASR não está instalado") from exc
         dtype = torch.float32 if device == "cpu" else torch.float16
         device_map = "cpu" if device == "cpu" else device
         self.device = device

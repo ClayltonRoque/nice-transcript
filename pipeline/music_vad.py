@@ -48,9 +48,22 @@ def trim_music_vocals(
     vocal_16k = str(Path(output_dir) / "music-vad-vocals-16khz.wav")
     _make_16k_copy(mix_path, mix_16k)
     _make_16k_copy(vocal_path, vocal_16k)
-    intervals = _detect_vocal_intervals(mix_16k, vocal_16k, threshold=threshold, device=device)
+    detector = "elemusic"
+    try:
+        intervals = _detect_vocal_intervals(mix_16k, vocal_16k, threshold=threshold, device=device)
+    except MusicVoiceDetectionError:
+        # O detector especializado é opcional. O stem do Demucs ainda permite
+        # remover pausas longas com um detector energético conservador.
+        intervals = _detect_energy_vocal_intervals(vocal_16k)
+        detector = "energy_fallback"
     if not intervals:
-        return {"path": vocal_path, "time_map": [], "speech_regions": 0, "trimmed": False}
+        return {
+            "path": vocal_path,
+            "time_map": [],
+            "speech_regions": 0,
+            "trimmed": False,
+            "detector": detector,
+        }
 
     trimmed = trim_audio_intervals(
         vocal_path,
@@ -58,7 +71,69 @@ def trim_music_vocals(
         intervals,
         padding_seconds=padding_seconds,
     )
-    return trimmed
+    return {**trimmed, "detector": detector}
+
+
+def _detect_energy_vocal_intervals(vocal_path: str) -> list[dict]:
+    """Detecta atividade no stem vocal sem confundir silêncio com instrumental.
+
+    O Demucs já remove a maior parte do acompanhamento. Este fallback usa RMS
+    em janelas curtas, um limiar relativo ao ruído de fundo e fecha pequenas
+    lacunas para não fragmentar sílabas ou notas.
+    """
+    import array
+
+    window_frames = round(SAMPLE_RATE * 0.1)
+    hop_frames = round(SAMPLE_RATE * 0.05)
+    rms_values = []
+    try:
+        with wave.open(vocal_path, "rb") as audio:
+            _validate_analysis_wav(audio)
+            frame_count = audio.getnframes()
+            position = 0
+            while position < frame_count:
+                audio.setpos(position)
+                samples = array.array("h", audio.readframes(window_frames))
+                if not samples:
+                    break
+                rms_values.append(sum(sample * sample for sample in samples) / len(samples) ** 2)
+                position += hop_frames
+    except (OSError, wave.Error, EOFError, ValueError) as exc:
+        raise MusicVoiceDetectionError("Não foi possível analisar a energia do stem vocal") from exc
+
+    if not rms_values or max(rms_values) <= 0:
+        return []
+    ordered = sorted(rms_values)
+    noise_floor = ordered[max(0, round(len(ordered) * 0.2) - 1)]
+    threshold = max(noise_floor * 4.0, max(rms_values) * 0.08, 0.005**2)
+    active = [value >= threshold for value in rms_values]
+
+    # Preenche lacunas de até 400 ms e remove ruídos menores que 250 ms.
+    max_gap = round(0.4 / 0.05)
+    min_run = round(0.25 / 0.05)
+    index = 0
+    while index < len(active):
+        if active[index]:
+            index += 1
+            continue
+        start = index
+        while index < len(active) and not active[index]:
+            index += 1
+        if start > 0 and index < len(active) and index - start <= max_gap:
+            active[start:index] = [True] * (index - start)
+
+    intervals = []
+    index = 0
+    while index < len(active):
+        if not active[index]:
+            index += 1
+            continue
+        start = index
+        while index < len(active) and active[index]:
+            index += 1
+        if index - start >= min_run:
+            intervals.append({"start": start * 0.05, "end": min(index * 0.05 + 0.1, len(rms_values) * 0.05 + 0.1)})
+    return intervals
 
 
 def _detect_vocal_intervals(

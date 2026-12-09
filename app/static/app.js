@@ -191,7 +191,7 @@ function showJob(job) {
     jobDescription.textContent = "Dividindo o áudio em trechos com sobreposição para preservar palavras nas bordas.";
     jobStage.textContent = "Etapa 4 de 6 · Divisão em trechos";
   } else if (job.status === "queued" && job.current_step === "detecting_speech") {
-    jobDescription.textContent = "Silero VAD está localizando a fala e preservando 4 segundos de margem ao redor das regiões detectadas.";
+    jobDescription.textContent = "Silero VAD está localizando a fala e preservando 0,5 segundo de margem ao redor das regiões detectadas.";
     jobStage.textContent = "Etapa 3 de 6 · Detecção e recorte de silêncio";
   } else if (job.status === "queued" && job.current_step === "detecting_vocals") {
     jobDescription.textContent = "O detector está localizando canto no stem vocal do Demucs para recortar os trechos sem voz.";

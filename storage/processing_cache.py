@@ -9,7 +9,7 @@ from werkzeug.utils import secure_filename
 
 
 # Bump this if pipeline behavior changes without a corresponding option or model change.
-PROCESSING_CACHE_VERSION = 1
+PROCESSING_CACHE_VERSION = 2
 
 
 def create_upload_directory_name(filename: str, job_id: str) -> str:
@@ -56,7 +56,7 @@ def build_processing_cache_key(media_path: str, options: dict, config) -> str:
             "demucs_device": config.get("DEMUCS_DEVICE", "cpu") if uses_demucs else None,
             "speech_vad": {
                 "threshold": config.get("SILERO_VAD_THRESHOLD", 0.5),
-                "padding_seconds": config.get("SILERO_VAD_PADDING_SECONDS", 4),
+                "padding_seconds": config.get("SILERO_VAD_PADDING_SECONDS", 0.5),
                 "min_speech_ms": config.get("SILERO_VAD_MIN_SPEECH_MS", 250),
                 "min_silence_ms": config.get("SILERO_VAD_MIN_SILENCE_MS", 500),
             } if uses_speech_vad else None,
