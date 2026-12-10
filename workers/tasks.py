@@ -25,7 +25,7 @@ from pipeline.music_vad import trim_music_vocals
 
 
 def prepare_audio_job(job_id: str) -> dict:
-    """Prepara os chunks e aguarda a seleção do usuário."""
+    """Prepara os chunks e inicia o ASR após seleção manual ou automática."""
     app = create_app()
     with app.app_context():
         job = get_job(job_id)
@@ -168,6 +168,26 @@ def prepare_audio_job(job_id: str) -> dict:
                 "inference_audio_path": inference_audio_path,
                 "audio_source": audio_source,
             }
+            if job.options.get("auto_select_chunks"):
+                selection = [
+                    {
+                        "index": int(chunk["index"]),
+                        "start_ms": 0,
+                        "end_ms": int(chunk["duration_ms"]),
+                    }
+                    for chunk in chunks
+                ]
+                save_chunk_selection(job, selection)
+                set_job_status(job, "queued", current_step="transcription_queued", progress=40)
+                # Importação local evita o ciclo workers.queue -> workers.tasks.
+                from workers.queue import enqueue_chunk_transcription
+
+                enqueue_chunk_transcription(job.id)
+                return {
+                    "status": "transcription_queued",
+                    "job_id": job_id,
+                    "chunk_count": len(chunks),
+                }
             set_job_status(job, "queued", current_step="chunks_ready", progress=40)
             return {"status": "chunks_ready", "job_id": job_id, "chunk_count": len(chunks)}
         except Exception:
@@ -228,7 +248,7 @@ def transcribe_selected_chunks(job_id: str) -> dict:
                 )
             else:
                 transcriber = WhisperASR(
-                    model_name=config.get("WHISPER_MODEL", "small"),
+                    model_name=job.options.get("whisper_model", config.get("WHISPER_MODEL", "large")),
                     device=config.get("WHISPER_DEVICE", "cpu"),
                     compute_type=config.get("WHISPER_COMPUTE_TYPE", "int8"),
                     beam_size=config.get("WHISPER_BEAM_SIZE", 5),

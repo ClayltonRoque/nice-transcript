@@ -66,6 +66,16 @@
                 <option value="0.6b">Qwen3-ASR 0.6B (menor memória)</option>
               </select>
             </label>
+            <label class="field">
+              <span>Modelo Whisper</span>
+              <select name="whisper_model">
+                <option value="tiny" {% if config.get('WHISPER_MODEL', 'large') == 'tiny' %}selected{% endif %}>Whisper tiny (mais rápido)</option>
+                <option value="small" {% if config.get('WHISPER_MODEL', 'large') == 'small' %}selected{% endif %}>Whisper small</option>
+                <option value="medium" {% if config.get('WHISPER_MODEL', 'large') == 'medium' %}selected{% endif %}>Whisper medium</option>
+                <option value="turbo" {% if config.get('WHISPER_MODEL', 'large') == 'turbo' %}selected{% endif %}>Whisper turbo</option>
+                <option value="large" {% if config.get('WHISPER_MODEL', 'large') == 'large' %}selected{% endif %}>Whisper large (qualidade)</option>
+              </select>
+            </label>
           </div>
           <div class="form-row">
             <label class="field">
@@ -129,6 +139,10 @@
           <label class="field check-field">
             <input type="checkbox" name="separate_vocals" value="true">
             <span>Separar vocais com Demucs no modo música (necessário para detectar e recortar trechos sem canto)</span>
+          </label>
+          <label class="field check-field">
+            <input type="checkbox" name="auto_select_chunks" value="true">
+            <span>Modo automático: transcrever todos os chunks sem revisão manual</span>
           </label>
           <label class="field lyrics-field">
             <span>Letra conhecida (opcional)</span>

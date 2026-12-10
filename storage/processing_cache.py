@@ -37,6 +37,7 @@ def build_processing_cache_key(media_path: str, options: dict, config) -> str:
             "mode": mode,
             "asr_backend": backend,
             "qwen_model": options.get("qwen_model", "1.7b") if backend == "qwen3" else None,
+            "whisper_model": options.get("whisper_model", config.get("WHISPER_MODEL", "large")) if backend == "whisper" else None,
             "language": options.get("language", "auto"),
             "sample_rate_mode": options.get("sample_rate_mode", "16khz"),
             "use_vad": uses_speech_vad,
@@ -46,7 +47,7 @@ def build_processing_cache_key(media_path: str, options: dict, config) -> str:
             "known_lyrics": options.get("known_lyrics", ""),
         },
         "models": {
-            "whisper": config.get("WHISPER_MODEL", "small") if backend == "whisper" else None,
+            "whisper": options.get("whisper_model", config.get("WHISPER_MODEL", "large")) if backend == "whisper" else None,
             "whisper_compute_type": config.get("WHISPER_COMPUTE_TYPE", "int8") if backend == "whisper" else None,
             "whisper_beam_size": config.get("WHISPER_BEAM_SIZE", 5) if backend == "whisper" else None,
             "whisper_device": config.get("WHISPER_DEVICE", "cpu") if backend == "whisper" else None,

@@ -32,7 +32,7 @@ class Config:
     MUSIC_VAD_THRESHOLD = float(os.getenv("MUSIC_VAD_THRESHOLD", "0.5"))
     MUSIC_VAD_PADDING_SECONDS = float(os.getenv("MUSIC_VAD_PADDING_SECONDS", "1"))
     MUSIC_VAD_DEVICE = os.getenv("MUSIC_VAD_DEVICE", "cpu")
-    WHISPER_MODEL = os.getenv("WHISPER_MODEL", "small")
+    WHISPER_MODEL = os.getenv("WHISPER_MODEL", "large")
     WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
     WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
     WHISPER_BEAM_SIZE = int(os.getenv("WHISPER_BEAM_SIZE", "5"))

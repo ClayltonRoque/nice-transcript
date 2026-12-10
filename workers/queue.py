@@ -26,7 +26,7 @@ def enqueue_audio_preparation(job_id: str, *, attempt: int = 0) -> None:
 
 
 def enqueue_chunk_transcription(job_id: str) -> None:
-    """Enfileira o ASR depois da revisão manual dos chunks."""
+    """Enfileira o ASR depois da revisão manual ou seleção automática dos chunks."""
     connection = Redis.from_url(current_app.config["REDIS_URL"], socket_connect_timeout=3)
     try:
         connection.ping()

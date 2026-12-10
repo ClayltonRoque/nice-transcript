@@ -200,6 +200,9 @@ function showJob(job) {
     jobDescription.textContent = `${job.chunk_count} trechos prontos. Ouça e escolha os trechos antes de iniciar a transcrição.`;
     jobStage.textContent = "Revisão manual · Transcrição ainda não iniciada";
     loadChunkReview(job.id);
+  } else if (job.status === "queued" && job.current_step === "transcription_queued") {
+    jobDescription.textContent = `${job.selected_chunk_count || job.chunk_count} trechos selecionados automaticamente. Iniciando a transcrição.`;
+    jobStage.textContent = "Modo automático · Transcrição na fila";
   } else if (job.status === "queued" && job.audio_prepared) {
     jobDescription.textContent = "Áudio preparado. Aguardando a divisão em trechos.";
     jobStage.textContent = "Etapa 2 de 5 concluída · Preparação do áudio";
@@ -209,7 +212,7 @@ function showJob(job) {
   } else if (job.status === "processing" && job.current_step === "transcribing") {
     const backend = job.options?.asr_backend === "qwen3"
       ? `Qwen3-ASR ${job.options?.qwen_model || "1.7b"}`
-      : "Whisper";
+      : `Whisper ${job.options?.whisper_model || "large"}`;
     const selectedCount = job.selected_chunk_count || job.chunk_count;
     jobDescription.textContent = `${backend} está processando os trechos selecionados (${job.chunks_completed}/${selectedCount}).`;
     jobStage.textContent = job.options?.mode === "music" ? "Etapa 5 de 6 · Reconhecimento de canto" : "Etapa 5 de 6 · Reconhecimento de fala";

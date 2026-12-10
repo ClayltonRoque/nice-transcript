@@ -34,6 +34,7 @@ from storage.processing_cache import build_processing_cache_key, create_upload_d
 jobs_bp = Blueprint("jobs", __name__, url_prefix="/api/jobs")
 ALLOWED_MODES = {"speech", "music", "auto"}
 ALLOWED_BACKENDS = {"whisper", "qwen3"}
+ALLOWED_WHISPER_MODELS = {"tiny", "small", "medium", "turbo", "large"}
 ALLOWED_OUTPUTS = {"txt", "srt", "lrc"}
 
 
@@ -229,6 +230,9 @@ def create_upload_job():
     mode = request.form.get("mode", "speech").strip().lower()
     backend = request.form.get("asr_backend", "whisper").strip().lower()
     qwen_model = request.form.get("qwen_model", "1.7b").strip().lower()
+    whisper_model = request.form.get(
+        "whisper_model", current_app.config.get("WHISPER_MODEL", "large")
+    ).strip().lower()
     output_format = request.form.get("output_format", "srt").strip().lower()
     language = request.form.get("language", "auto").strip().lower()
     sample_rate_mode = request.form.get("sample_rate_mode", "16khz").strip().lower()
@@ -236,6 +240,9 @@ def create_upload_job():
     if use_vad_value not in {"0", "1", "false", "true", "no", "yes", "off", "on"}:
         return _error("Opção de detecção de fala inválida.", 400)
     use_vad = use_vad_value in {"1", "true", "yes", "on"}
+    auto_select_chunks = request.form.get("auto_select_chunks", "").lower() in {
+        "1", "true", "on", "yes"
+    }
     chunk_seconds_value = request.form.get("chunk_seconds", "45").strip().lower()
     if chunk_seconds_value == "full":
         chunk_seconds = None
@@ -249,6 +256,8 @@ def create_upload_job():
         return _error("Backend ASR não suportado nesta versão.", 400)
     if qwen_model not in {"1.7b", "0.6b"}:
         return _error("Modelo Qwen3 não suportado nesta versão.", 400)
+    if whisper_model not in ALLOWED_WHISPER_MODELS:
+        return _error("Modelo Whisper não suportado nesta versão.", 400)
     if output_format not in ALLOWED_OUTPUTS:
         return _error("Formato de saída não suportado nesta versão.", 400)
     if not re.fullmatch(r"(?:auto|[a-z]{2,3})", language):
@@ -282,9 +291,11 @@ def create_upload_job():
             "mode": mode,
             "asr_backend": backend,
             "qwen_model": qwen_model,
+            "whisper_model": whisper_model,
             "language": language,
             "sample_rate_mode": sample_rate_mode,
             "use_vad": use_vad,
+            "auto_select_chunks": auto_select_chunks,
             "chunk_seconds": chunk_seconds,
             "output_format": output_format,
             "separate_vocals": separate_vocals,
