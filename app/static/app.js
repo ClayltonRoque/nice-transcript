@@ -207,7 +207,9 @@ function showJob(job) {
     jobDescription.textContent = "Arquivo recebido e validado. Aguardando um worker disponível.";
     jobStage.textContent = "Etapa 1 de 5 · Na fila";
   } else if (job.status === "processing" && job.current_step === "transcribing") {
-    const backend = job.options?.asr_backend === "qwen3" ? "Qwen3-ASR" : "Whisper";
+    const backend = job.options?.asr_backend === "qwen3"
+      ? `Qwen3-ASR ${job.options?.qwen_model || "1.7b"}`
+      : "Whisper";
     const selectedCount = job.selected_chunk_count || job.chunk_count;
     jobDescription.textContent = `${backend} está processando os trechos selecionados (${job.chunks_completed}/${selectedCount}).`;
     jobStage.textContent = job.options?.mode === "music" ? "Etapa 5 de 6 · Reconhecimento de canto" : "Etapa 5 de 6 · Reconhecimento de fala";

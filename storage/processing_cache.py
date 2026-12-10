@@ -36,6 +36,7 @@ def build_processing_cache_key(media_path: str, options: dict, config) -> str:
         "options": {
             "mode": mode,
             "asr_backend": backend,
+            "qwen_model": options.get("qwen_model", "1.7b") if backend == "qwen3" else None,
             "language": options.get("language", "auto"),
             "sample_rate_mode": options.get("sample_rate_mode", "16khz"),
             "use_vad": uses_speech_vad,
@@ -49,9 +50,15 @@ def build_processing_cache_key(media_path: str, options: dict, config) -> str:
             "whisper_compute_type": config.get("WHISPER_COMPUTE_TYPE", "int8") if backend == "whisper" else None,
             "whisper_beam_size": config.get("WHISPER_BEAM_SIZE", 5) if backend == "whisper" else None,
             "whisper_device": config.get("WHISPER_DEVICE", "cpu") if backend == "whisper" else None,
-            "qwen": config.get("QWEN3_MODEL") if backend == "qwen3" else None,
+            "qwen": (
+                config.get("QWEN3_MODEL_0_6B" if options.get("qwen_model") == "0.6b" else "QWEN3_MODEL_1_7B", "")
+                if backend == "qwen3" else None
+            ),
             "qwen_aligner": config.get("QWEN3_ALIGNER_MODEL") if backend == "qwen3" and options.get("known_lyrics") else None,
             "qwen_device": config.get("QWEN3_DEVICE", "cpu") if backend == "qwen3" else None,
+            "qwen_dtype": config.get("QWEN3_DTYPE", "bfloat16") if backend == "qwen3" else None,
+            "qwen_max_batch": config.get("QWEN3_MAX_INFERENCE_BATCH_SIZE", 1) if backend == "qwen3" else None,
+            "qwen_max_new_tokens": config.get("QWEN3_MAX_NEW_TOKENS", 512) if backend == "qwen3" else None,
             "demucs": config.get("DEMUCS_MODEL", "htdemucs") if uses_demucs else None,
             "demucs_device": config.get("DEMUCS_DEVICE", "cpu") if uses_demucs else None,
             "speech_vad": {

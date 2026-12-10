@@ -9,25 +9,43 @@ LANGUAGE_NAMES = {
 
 
 class Qwen3ASR:
-    def __init__(self, model_name="Qwen/Qwen3-ASR-1.7B", aligner_name="Qwen/Qwen3-ForcedAligner-0.6B", device="cpu"):
+    def __init__(
+        self,
+        model_name="Qwen/Qwen3-ASR-1.7B",
+        aligner_name="Qwen/Qwen3-ForcedAligner-0.6B",
+        device="cpu",
+        dtype="bfloat16",
+        max_inference_batch_size=1,
+        max_new_tokens=512,
+    ):
         try:
             import torch
             from qwen_asr import Qwen3ASRModel
         except ImportError as exc:
             raise RuntimeError("Qwen3-ASR não está instalado") from exc
-        dtype = torch.float32 if device == "cpu" else torch.float16
+        dtype = str(dtype).lower()
+        dtype_map = {
+            "float32": torch.float32,
+            "float16": torch.float16,
+            "bfloat16": torch.bfloat16,
+        }
+        if dtype not in dtype_map:
+            raise ValueError("QWEN3_DTYPE deve ser float32, float16 ou bfloat16")
+        torch_dtype = dtype_map[dtype]
         device_map = "cpu" if device == "cpu" else device
         self.device = device
         self.aligner_name = aligner_name
         self.model = Qwen3ASRModel.from_pretrained(
             model_name,
-            dtype=dtype,
+            dtype=torch_dtype,
             device_map=device_map,
             forced_aligner=aligner_name,
-            forced_aligner_kwargs={"dtype": dtype, "device_map": device_map},
-            max_new_tokens=1024,
+            forced_aligner_kwargs={"dtype": torch_dtype, "device_map": device_map},
+            max_inference_batch_size=max(1, int(max_inference_batch_size)),
+            max_new_tokens=max(64, int(max_new_tokens)),
         )
         self._aligner = None
+        self._dtype = torch_dtype
 
     def transcribe_chunk(self, audio_path: str, language: str = "auto") -> dict:
         results = self.model.transcribe(
@@ -54,10 +72,8 @@ class Qwen3ASR:
             return []
         if self._aligner is None:
             from qwen_asr import Qwen3ForcedAligner
-            import torch
-            dtype = torch.float32 if self.device == "cpu" else torch.float16
             self._aligner = Qwen3ForcedAligner.from_pretrained(
-                self.aligner_name, dtype=dtype,
+                self.aligner_name, dtype=self._dtype,
                 device_map="cpu" if self.device == "cpu" else self.device,
             )
         result = self._aligner.align(audio=audio_path, text=text, language=LANGUAGE_NAMES.get(language, language))[0]

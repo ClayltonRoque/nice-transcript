@@ -228,6 +228,7 @@ def create_upload_job():
 
     mode = request.form.get("mode", "speech").strip().lower()
     backend = request.form.get("asr_backend", "whisper").strip().lower()
+    qwen_model = request.form.get("qwen_model", "1.7b").strip().lower()
     output_format = request.form.get("output_format", "srt").strip().lower()
     language = request.form.get("language", "auto").strip().lower()
     sample_rate_mode = request.form.get("sample_rate_mode", "16khz").strip().lower()
@@ -246,6 +247,8 @@ def create_upload_job():
         return _error("Modo não suportado.", 400)
     if backend not in ALLOWED_BACKENDS:
         return _error("Backend ASR não suportado nesta versão.", 400)
+    if qwen_model not in {"1.7b", "0.6b"}:
+        return _error("Modelo Qwen3 não suportado nesta versão.", 400)
     if output_format not in ALLOWED_OUTPUTS:
         return _error("Formato de saída não suportado nesta versão.", 400)
     if not re.fullmatch(r"(?:auto|[a-z]{2,3})", language):
@@ -278,6 +281,7 @@ def create_upload_job():
         options = {
             "mode": mode,
             "asr_backend": backend,
+            "qwen_model": qwen_model,
             "language": language,
             "sample_rate_mode": sample_rate_mode,
             "use_vad": use_vad,

@@ -1,5 +1,6 @@
 """Tarefas executadas pelos workers RQ."""
 
+import gc
 from pathlib import Path
 
 from app import create_app
@@ -213,10 +214,17 @@ def transcribe_selected_chunks(job_id: str) -> dict:
 
             config = app.config
             if job.options.get("asr_backend") == "qwen3":
+                qwen_model_name = config.get(
+                    "QWEN3_MODEL_0_6B" if job.options.get("qwen_model") == "0.6b" else "QWEN3_MODEL_1_7B",
+                    config.get("QWEN3_MODEL", "Qwen/Qwen3-ASR-1.7B"),
+                )
                 transcriber = Qwen3ASR(
-                    model_name=config.get("QWEN3_MODEL", "Qwen/Qwen3-ASR-1.7B"),
+                    model_name=qwen_model_name,
                     aligner_name=config.get("QWEN3_ALIGNER_MODEL", "Qwen/Qwen3-ForcedAligner-0.6B"),
                     device=config.get("QWEN3_DEVICE", "cpu"),
+                    dtype=config.get("QWEN3_DTYPE", "bfloat16"),
+                    max_inference_batch_size=config.get("QWEN3_MAX_INFERENCE_BATCH_SIZE", 1),
+                    max_new_tokens=config.get("QWEN3_MAX_NEW_TOKENS", 512),
                 )
             else:
                 transcriber = WhisperASR(
@@ -297,6 +305,9 @@ def transcribe_selected_chunks(job_id: str) -> dict:
             elif known_lyrics and job.options.get("asr_backend") == "qwen3":
                 app.logger.info("Alinhamento da letra ignorado por limite de duração ou seleção parcial no job %s", job_id)
 
+            # Libera ASR e ForcedAligner antes de o worker aceitar outro job.
+            del transcriber
+            gc.collect()
             job.options = {key: value for key, value in job.options.items() if key != "vad_time_map"}
             save_merged_transcript(job, merged_segments)
             complete_transcript_job(job)

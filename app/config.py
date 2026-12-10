@@ -37,8 +37,15 @@ class Config:
     WHISPER_COMPUTE_TYPE = os.getenv("WHISPER_COMPUTE_TYPE", "int8")
     WHISPER_BEAM_SIZE = int(os.getenv("WHISPER_BEAM_SIZE", "5"))
     WHISPER_DOWNLOAD_ROOT = os.getenv("WHISPER_DOWNLOAD_ROOT", "models_cache")
-    QWEN3_MODEL = os.getenv("QWEN3_MODEL", "Qwen/Qwen3-ASR-1.7B")
+    QWEN3_MODEL_1_7B = os.getenv(
+        "QWEN3_MODEL_1_7B", os.getenv("QWEN3_MODEL", "Qwen/Qwen3-ASR-1.7B")
+    )
+    QWEN3_MODEL_0_6B = os.getenv("QWEN3_MODEL_0_6B", "Qwen/Qwen3-ASR-0.6B")
+    QWEN3_MODEL = QWEN3_MODEL_1_7B
     QWEN3_ALIGNER_MODEL = os.getenv("QWEN3_ALIGNER_MODEL", "Qwen/Qwen3-ForcedAligner-0.6B")
     QWEN3_DEVICE = os.getenv("QWEN3_DEVICE", "cpu")
+    QWEN3_DTYPE = os.getenv("QWEN3_DTYPE", "bfloat16")
+    QWEN3_MAX_INFERENCE_BATCH_SIZE = int(os.getenv("QWEN3_MAX_INFERENCE_BATCH_SIZE", "1"))
+    QWEN3_MAX_NEW_TOKENS = int(os.getenv("QWEN3_MAX_NEW_TOKENS", "512"))
     DEMUCS_MODEL = os.getenv("DEMUCS_MODEL", "htdemucs")
     DEMUCS_DEVICE = os.getenv("DEMUCS_DEVICE", "cpu")
