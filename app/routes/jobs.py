@@ -277,6 +277,8 @@ def accept_reprocess_job(job_id: str):
     review_job = get_job(str(body.get("reprocess_job_id", "")))
     if review_job is None or review_job.options.get("reprocess_parent_id") != parent.id:
         return _error("Reprocessamento não encontrado para este job.", 404)
+    if review_job.status != "completed" or review_job.current_step != "reprocess_complete":
+        return _error("O reprocessamento ainda não está pronto para aceite.", 409)
     accepted_ids = {str(value) for value in body.get("candidate_ids", [])}
     candidates = {
         str(segment.get("id")): segment
@@ -288,7 +290,11 @@ def accept_reprocess_job(job_id: str):
     original = parent.transcript_segments or []
     history = list(parent.options.get("transcript_revisions", []))
     if not history:
-        history.append({"type": "original", "segments": original})
+        history.append({
+            "revision_id": str(uuid4()),
+            "type": "original",
+            "segments": original,
+        })
     replacement_by_source = {}
     for candidate in candidates.values():
         replacement_by_source.setdefault(int(candidate["replacement_for"]), []).append(candidate)
@@ -305,12 +311,50 @@ def accept_reprocess_job(job_id: str):
                 })
         else:
             revised.append(segment)
-    parent.options = {**parent.options, "transcript_revisions": history[-3:] + [{"type": "accepted", "job_id": review_job.id}]}
+    history.append({
+        "revision_id": str(uuid4()),
+        "type": "snapshot",
+        "job_id": review_job.id,
+        "segments": original,
+    })
+    parent.options = {**parent.options, "transcript_revisions": history[-5:]}
     parent.transcript_segments = sorted(revised, key=lambda segment: (segment["start_ms"], segment["end_ms"]))
     for index, segment in enumerate(parent.transcript_segments, start=1):
         segment["id"] = index
     from app.extensions import db
 
+    db.session.commit()
+    return jsonify(job=parent.to_dict()), 200
+
+
+@jobs_bp.post("/<job_id>/reprocess/restore")
+def restore_transcript_revision(job_id: str):
+    """Restaura uma versão anterior salva antes de aceitar alternativas."""
+    parent = get_job(job_id)
+    if parent is None:
+        return _error("Job original não encontrado.", 404)
+    if parent.current_step not in {"merge_complete", "export_complete"}:
+        return _error("A transcrição ainda não pode ser restaurada.", 409)
+    body = request.get_json(silent=True) or {}
+    revision_id = str(body.get("revision_id", ""))
+    revisions = parent.options.get("transcript_revisions", [])
+    revision = next(
+        (item for item in revisions if str(item.get("revision_id")) == revision_id),
+        None,
+    )
+    if revision is None or not isinstance(revision.get("segments"), list):
+        return _error("Versão da transcrição não encontrada.", 404)
+
+    from app.extensions import db
+
+    current = parent.transcript_segments or []
+    revisions = [*revisions, {
+        "revision_id": str(uuid4()),
+        "type": "snapshot",
+        "segments": current,
+    }]
+    parent.options = {**parent.options, "transcript_revisions": revisions[-5:]}
+    parent.transcript_segments = revision["segments"]
     db.session.commit()
     return jsonify(job=parent.to_dict()), 200
 

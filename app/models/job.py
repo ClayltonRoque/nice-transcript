@@ -61,6 +61,7 @@ class Job(db.Model):
             key: value for key, value in (self.options or {}).items()
             if key not in {"vad_time_map", "edge_padding_ms", "inference_audio_path", "audio_source", "chunk_selection", "transcript_revisions"}
         }
+        revisions = (self.options or {}).get("transcript_revisions", [])
         transcript_count = (
             len(self.transcript_segments or [])
             if self.current_step in {"merge_complete", "export_complete", "reprocess_complete"}
@@ -88,6 +89,15 @@ class Job(db.Model):
             "progress": self.progress,
             "current_step": self.current_step,
             "error_message": self.error_message,
+            "transcript_revision_ids": [
+                {
+                    "revision_id": item.get("revision_id"),
+                    "type": item.get("type", "snapshot"),
+                    "job_id": item.get("job_id"),
+                }
+                for item in revisions
+                if item.get("revision_id")
+            ],
             "created_at": self.created_at.isoformat() if self.created_at else None,
             "updated_at": self.updated_at.isoformat() if self.updated_at else None,
             "started_at": self.started_at.isoformat() if self.started_at else None,

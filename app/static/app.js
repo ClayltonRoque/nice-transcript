@@ -27,6 +27,7 @@ const reprocessQualityButton = document.querySelector("#reprocess-quality");
 const reprocessReview = document.querySelector("#reprocess-review");
 const reprocessCandidates = document.querySelector("#reprocess-candidates");
 const acceptReprocessButton = document.querySelector("#accept-reprocess");
+const restoreReprocessButton = document.querySelector("#restore-reprocess");
 const lyricsPreview = document.querySelector("#lyrics-preview");
 const knownLyricsPreviewText = document.querySelector("#known-lyrics-preview-text");
 const newJobButton = document.querySelector("#new-job");
@@ -84,6 +85,7 @@ form.addEventListener("submit", (event) => {
   retryJobButton.hidden = true;
   qualityPanel.hidden = true;
   reprocessReview.hidden = true;
+  restoreReprocessButton.hidden = true;
   previewJobId = undefined;
   reviewJobId = undefined;
   chunkReview.hidden = true;
@@ -467,11 +469,40 @@ acceptReprocessButton.addEventListener("click", async () => {
     previewJobId = undefined;
     showJob(payload.job);
     showJobResults(payload.job.id);
+    const revision = payload.job.transcript_revision_ids?.at(-1);
+    if (revision) {
+      restoreReprocessButton.dataset.revisionId = revision.revision_id;
+      restoreReprocessButton.dataset.parentId = payload.job.id;
+      restoreReprocessButton.hidden = false;
+    }
   } catch (error) {
     qualityError.textContent = error.message;
     qualityError.hidden = false;
   } finally {
     acceptReprocessButton.disabled = false;
+  }
+});
+
+restoreReprocessButton.addEventListener("click", async () => {
+  const parentId = restoreReprocessButton.dataset.parentId;
+  const revisionId = restoreReprocessButton.dataset.revisionId;
+  if (!parentId || !revisionId) return;
+  restoreReprocessButton.disabled = true;
+  try {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(parentId)}/reprocess/restore`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision_id: revisionId }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível restaurar a versão anterior.");
+    showJob(payload.job);
+    await showJobResults(payload.job.id);
+  } catch (error) {
+    qualityError.textContent = error.message;
+    qualityError.hidden = false;
+  } finally {
+    restoreReprocessButton.disabled = false;
   }
 });
 
