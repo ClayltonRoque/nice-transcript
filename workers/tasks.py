@@ -3,9 +3,13 @@
 import gc
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
+
+from flask import current_app
 
 from app import create_app
 from app.jobs.repository import (
+    create_reprocess_job,
     get_job,
     complete_transcript_job,
     save_audio_artifact,
@@ -206,6 +210,57 @@ def prepare_audio_job(job_id: str) -> dict:
             raise
 
 
+def _schedule_automatic_reprocessing(job, segments: list[dict]) -> bool:
+    """Agenda reprocessamento das regiões incertas após concluir a transcrição."""
+    if not job.options.get("reprocess_at_end"):
+        return False
+    segment_ids = [
+        int(segment["id"])
+        for segment in segments
+        if segment.get("quality_level") in {"attention", "critical"}
+    ][:20]
+    if not segment_ids:
+        return False
+
+    review_job = create_reprocess_job(
+        job,
+        job_id=str(uuid4()),
+        options={
+            "reprocess_parent_id": job.id,
+            "reprocess_segment_ids": segment_ids,
+            "reprocess_context_ms": 1500,
+            "reprocess_automatic": True,
+            "asr_backend": job.options.get("asr_backend", "whisper"),
+            "whisper_model": job.options.get("whisper_model", "large"),
+            "qwen_model": job.options.get("qwen_model", "1.7b"),
+            "language": job.options.get("language", "auto"),
+        },
+    )
+    try:
+        from workers.queue import enqueue_reprocess
+
+        enqueue_reprocess(review_job.id)
+        job.options = {
+            **job.options,
+            "automatic_reprocess_job_id": review_job.id,
+            "automatic_reprocess_segment_ids": segment_ids,
+        }
+        from app.extensions import db
+
+        db.session.commit()
+        return True
+    except Exception:
+        from app.extensions import db
+
+        db.session.delete(review_job)
+        db.session.commit()
+        current_app.logger.exception(
+            "Não foi possível agendar o reprocessamento automático do job %s",
+            job.id,
+        )
+        return False
+
+
 def transcribe_selected_chunks(job_id: str) -> dict:
     """Transcreve somente os trechos e intervalos selecionados pelo usuário."""
     app = create_app()
@@ -342,6 +397,7 @@ def transcribe_selected_chunks(job_id: str) -> dict:
             gc.collect()
             save_merged_transcript(job, merged_segments)
             complete_transcript_job(job)
+            _schedule_automatic_reprocessing(job, merged_segments)
             return {"status": "completed", "job_id": job_id, "chunk_count": len(selected_chunks), "segment_count": len(merged_segments)}
         except Exception:
             app.logger.exception("Falha ao transcrever chunks selecionados no job %s", job_id)
@@ -472,6 +528,47 @@ def reprocess_low_confidence(job_id: str) -> dict:
             del transcriber
             gc.collect()
             save_reprocess_result(review_job, candidates)
+            if review_job.options.get("reprocess_automatic"):
+                original = list(parent.transcript_segments or [])
+                replacement_by_source = {}
+                for candidate in candidates:
+                    replacement_by_source.setdefault(int(candidate["replacement_for"]), []).append(candidate)
+                revised = []
+                for segment in original:
+                    replacements = replacement_by_source.get(int(segment["id"]))
+                    if replacements:
+                        for replacement in replacements:
+                            revised.append({
+                                **replacement,
+                                "id": segment["id"],
+                                "replacement_for": None,
+                                "reprocess_job_id": review_job.id,
+                            })
+                    else:
+                        revised.append(segment)
+                history = list(parent.options.get("transcript_revisions", []))
+                if not history:
+                    history.append({
+                        "revision_id": str(uuid4()),
+                        "type": "original",
+                        "segments": original,
+                    })
+                history.append({
+                    "revision_id": str(uuid4()),
+                    "type": "automatic",
+                    "job_id": review_job.id,
+                    "segments": original,
+                })
+                parent.options = {**parent.options, "transcript_revisions": history[-5:]}
+                parent.transcript_segments = sorted(
+                    revised,
+                    key=lambda segment: (segment["start_ms"], segment["end_ms"]),
+                )
+                for index, segment in enumerate(parent.transcript_segments, start=1):
+                    segment["id"] = index
+                from app.extensions import db
+
+                db.session.commit()
             return {"status": "completed", "job_id": job_id, "segment_count": len(candidates)}
         except Exception:
             app.logger.exception("Falha no reprocessamento do job %s", job_id)

@@ -28,6 +28,7 @@ class ProcessingCacheTests(unittest.TestCase):
                 "sample_rate_mode": "16khz",
                 "use_vad": True,
                 "chunk_seconds": 45,
+                "reprocess_at_end": False,
                 "separate_vocals": False,
                 "known_lyrics": "",
                 "output_format": "srt",
@@ -41,9 +42,11 @@ class ProcessingCacheTests(unittest.TestCase):
             first_key = build_processing_cache_key(str(media_path), options, config)
             txt_options = {**options, "output_format": "txt"}
             different_options = {**options, "chunk_seconds": 10}
+            reprocess_options = {**options, "reprocess_at_end": True}
 
             self.assertEqual(first_key, build_processing_cache_key(str(media_path), txt_options, config))
             self.assertNotEqual(first_key, build_processing_cache_key(str(media_path), different_options, config))
+            self.assertNotEqual(first_key, build_processing_cache_key(str(media_path), reprocess_options, config))
             media_path.write_bytes(b"different-content")
             self.assertNotEqual(first_key, build_processing_cache_key(str(media_path), options, config))
 
@@ -77,6 +80,45 @@ class ProcessingCacheTests(unittest.TestCase):
                 indexes = {index["name"] for index in inspect(db.engine).get_indexes("jobs")}
                 self.assertIn("processing_cache_key", columns)
                 self.assertIn("ix_jobs_processing_cache_key", indexes)
+
+    def test_upload_saves_automatic_reprocessing_option(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            test_config = type(
+                "ReprocessOptionTestConfig",
+                (Config,),
+                {
+                    "SQLALCHEMY_DATABASE_URI": "sqlite://",
+                    "UPLOAD_DIR": str(Path(temp_dir) / "uploads"),
+                    "TESTING": True,
+                },
+            )
+            app = create_app(test_config)
+            with patch(
+                "app.routes.jobs.probe_media",
+                return_value={
+                    "duration_seconds": 1.0,
+                    "format": "wav",
+                    "has_video": False,
+                    "audio_stream_index": 0,
+                    "audio_offset_seconds": 0.0,
+                },
+            ), patch("app.routes.jobs.enqueue_audio_preparation") as enqueue:
+                response = app.test_client().post(
+                    "/api/jobs",
+                    data={
+                        "file": (BytesIO(b"automatic-reprocess-upload"), "voice.wav"),
+                        "reprocess_at_end": "true",
+                        "chunk_seconds": "45",
+                    },
+                    content_type="multipart/form-data",
+                )
+
+            self.assertEqual(response.status_code, 202)
+            job_id = response.json["job"]["id"]
+            enqueue.assert_called_once_with(job_id)
+            with app.app_context():
+                job = db.session.get(Job, job_id)
+                self.assertTrue(job.options["reprocess_at_end"])
 
     def test_upload_reuses_completed_job_when_content_and_settings_match(self):
         with tempfile.TemporaryDirectory() as temp_dir:

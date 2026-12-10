@@ -444,6 +444,9 @@ def create_upload_job():
     auto_select_chunks = request.form.get("auto_select_chunks", "").lower() in {
         "1", "true", "on", "yes"
     }
+    reprocess_at_end = request.form.get("reprocess_at_end", "").lower() in {
+        "1", "true", "on", "yes"
+    }
     chunk_seconds_value = request.form.get("chunk_seconds", "45").strip().lower()
     if chunk_seconds_value == "full":
         chunk_seconds = None
@@ -497,6 +500,7 @@ def create_upload_job():
             "sample_rate_mode": sample_rate_mode,
             "use_vad": use_vad,
             "auto_select_chunks": auto_select_chunks,
+            "reprocess_at_end": reprocess_at_end,
             "chunk_seconds": chunk_seconds,
             "output_format": output_format,
             "separate_vocals": separate_vocals,

@@ -43,6 +43,7 @@ def build_processing_cache_key(media_path: str, options: dict, config) -> str:
             "use_vad": uses_speech_vad,
             "chunk_seconds": options.get("chunk_seconds", config.get("AUDIO_CHUNK_SECONDS", 45)),
             "chunk_overlap_seconds": config.get("AUDIO_CHUNK_OVERLAP_SECONDS", 2),
+            "reprocess_at_end": options.get("reprocess_at_end", False),
             "separate_vocals": uses_demucs,
             "known_lyrics": options.get("known_lyrics", ""),
         },
