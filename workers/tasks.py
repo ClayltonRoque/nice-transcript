@@ -1,6 +1,7 @@
 """Tarefas executadas pelos workers RQ."""
 
 import gc
+from datetime import datetime, timezone
 from pathlib import Path
 
 from app import create_app
@@ -11,6 +12,7 @@ from app.jobs.repository import (
     save_audio_chunks,
     save_merged_transcript,
     save_chunk_transcription,
+    save_reprocess_result,
     set_job_status,
 )
 from pipeline.audio_extract import extract_audio
@@ -19,6 +21,7 @@ from pipeline.audio_padding import add_edge_silence
 from models.whisper_asr import WhisperASR
 from models.qwen3_asr import Qwen3ASR
 from pipeline.merge_segments import merge_segments
+from pipeline.asr_quality import enrich_segment_quality
 from pipeline.vocal_separation import separate_vocals
 from pipeline.vad_trim import map_compact_time, trim_silence
 from pipeline.music_vad import trim_music_vocals
@@ -268,6 +271,13 @@ def transcribe_selected_chunks(job_id: str) -> dict:
                     "detected_language": result["detected_language"],
                     "source": audio_source,
                 } for segment in result["segments"]]
+                raw_segments = [
+                    enrich_segment_quality(
+                        segment,
+                        backend=job.options.get("asr_backend", "whisper"),
+                    )
+                    for segment in raw_segments
+                ]
                 save_chunk_transcription(
                     job, raw_segments,
                     detected_language=result["detected_language"],
@@ -335,4 +345,93 @@ def transcribe_selected_chunks(job_id: str) -> dict:
         except Exception:
             app.logger.exception("Falha ao transcrever chunks selecionados no job %s", job_id)
             set_job_status(job, "failed", current_step="failed", error_message="Falha ao transcrever os trechos selecionados. Consulte os logs do worker.")
+            raise
+
+
+def reprocess_low_confidence(job_id: str) -> dict:
+    """Reprocessa janelas selecionadas e salva alternativas para revisão do usuário."""
+    app = create_app()
+    with app.app_context():
+        review_job = get_job(job_id)
+        if review_job is None:
+            return {"status": "missing", "job_id": job_id}
+        if review_job.current_step != "reprocess_queued":
+            return {"status": review_job.current_step, "job_id": job_id}
+        parent_id = review_job.options.get("reprocess_parent_id")
+        parent = get_job(parent_id)
+        if parent is None:
+            raise RuntimeError("Job original do reprocessamento não foi encontrado")
+
+        try:
+            source_segments = {
+                int(segment["id"]): segment for segment in parent.transcript_segments or []
+            }
+            selected_ids = [int(value) for value in review_job.options.get("reprocess_segment_ids", [])]
+            context_ms = int(review_job.options.get("reprocess_context_ms", 1500))
+            source_path = parent.audio_path
+            if not source_path:
+                raise RuntimeError("O áudio preparado não está disponível para reprocessamento")
+            output_dir = Path(parent.media_path).parent / "reprocess"
+            output_dir.mkdir(exist_ok=True)
+            config = app.config
+            backend = review_job.options.get("asr_backend", parent.options.get("asr_backend", "whisper"))
+            if backend == "qwen3":
+                qwen_model_name = config.get(
+                    "QWEN3_MODEL_0_6B" if review_job.options.get("qwen_model") == "0.6b" else "QWEN3_MODEL_1_7B",
+                    config.get("QWEN3_MODEL", "Qwen/Qwen3-ASR-1.7B"),
+                )
+                transcriber = Qwen3ASR(
+                    model_name=qwen_model_name,
+                    aligner_name=config.get("QWEN3_ALIGNER_MODEL", "Qwen/Qwen3-ForcedAligner-0.6B"),
+                    device=config.get("QWEN3_DEVICE", "cpu"),
+                    dtype=config.get("QWEN3_DTYPE", "bfloat16"),
+                    max_inference_batch_size=config.get("QWEN3_MAX_INFERENCE_BATCH_SIZE", 1),
+                    max_new_tokens=config.get("QWEN3_MAX_NEW_TOKENS", 512),
+                )
+            else:
+                transcriber = WhisperASR(
+                    model_name=review_job.options.get("whisper_model", config.get("WHISPER_MODEL", "large")),
+                    device=config.get("WHISPER_DEVICE", "cpu"),
+                    compute_type=config.get("WHISPER_COMPUTE_TYPE", "int8"),
+                    beam_size=config.get("WHISPER_BEAM_SIZE", 5),
+                    download_root=config.get("WHISPER_DOWNLOAD_ROOT", "models_cache"),
+                )
+
+            offset_ms = round((parent.audio_offset_seconds or 0.0) * 1000)
+            candidates = []
+            for index, segment_id in enumerate(selected_ids):
+                original = source_segments[segment_id]
+                start_ms = max(0, int(original["start_ms"]) - offset_ms - context_ms)
+                end_ms = min(
+                    round((parent.audio_duration_seconds or parent.media_duration_seconds) * 1000),
+                    int(original["end_ms"]) - offset_ms + context_ms,
+                )
+                input_path = output_dir / f"{review_job.id}-{index:04d}.wav"
+                crop_audio_chunk(source_path, str(input_path), start_ms, end_ms)
+                result = transcriber.transcribe_chunk(str(input_path), review_job.options.get("language", "auto"))
+                for candidate_index, raw in enumerate(result["segments"]):
+                    candidate = {
+                        **raw,
+                        "id": f"{review_job.id}:{index}:{candidate_index}",
+                        "replacement_for": segment_id,
+                        "start_ms": start_ms + int(raw["start_ms"]) + offset_ms,
+                        "end_ms": start_ms + int(raw["end_ms"]) + offset_ms,
+                        "detected_language": result["detected_language"],
+                        "source": "reprocess",
+                    }
+                    candidates.append(enrich_segment_quality(candidate, backend=backend))
+                review_job.progress = 45 + round((index + 1) / len(selected_ids) * 50)
+                review_job.current_step = "reprocessing"
+                review_job.status = "processing"
+                review_job.started_at = review_job.started_at or datetime.now(timezone.utc)
+                from app.extensions import db
+
+                db.session.commit()
+            del transcriber
+            gc.collect()
+            save_reprocess_result(review_job, candidates)
+            return {"status": "completed", "job_id": job_id, "segment_count": len(candidates)}
+        except Exception:
+            app.logger.exception("Falha no reprocessamento do job %s", job_id)
+            set_job_status(review_job, "failed", current_step="failed", error_message="Falha ao reprocessar as regiões selecionadas.")
             raise

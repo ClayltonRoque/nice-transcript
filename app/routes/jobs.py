@@ -12,6 +12,7 @@ from werkzeug.utils import secure_filename
 from app.jobs.repository import (
     clear_job_artifact_metadata,
     create_job,
+    create_reprocess_job,
     delete_job,
     find_completed_cached_job,
     get_job,
@@ -25,7 +26,7 @@ from pipeline.media_probe import (
     MediaProbeUnavailable,
     probe_media,
 )
-from workers.queue import enqueue_audio_preparation, enqueue_chunk_transcription
+from workers.queue import enqueue_audio_preparation, enqueue_chunk_transcription, enqueue_reprocess
 from pipeline.export_transcript import render_lrc, render_srt, render_txt
 from storage.cleanup import cleanup_job_directory
 from storage.processing_cache import build_processing_cache_key, create_upload_directory_name
@@ -36,6 +37,7 @@ ALLOWED_MODES = {"speech", "music", "auto"}
 ALLOWED_BACKENDS = {"whisper", "qwen3"}
 ALLOWED_WHISPER_MODELS = {"tiny", "small", "medium", "turbo", "large"}
 ALLOWED_OUTPUTS = {"txt", "srt", "lrc"}
+ALLOWED_REPROCESS_BACKENDS = {"whisper", "qwen3"}
 
 
 def _error(message: str, status: int):
@@ -167,7 +169,7 @@ def get_job_transcript(job_id: str):
     job = get_job(job_id)
     if job is None:
         return _error("Job não encontrado.", 404)
-    if job.current_step not in {"merge_complete", "export_complete"}:
+    if job.current_step not in {"merge_complete", "export_complete", "reprocess_complete"}:
         return jsonify(
             error={"message": "A transcrição ainda está sendo preparada."},
             status=job.status,
@@ -181,6 +183,136 @@ def get_job_transcript(job_id: str):
         known_lyrics_segments=job.options.get("known_lyrics_segments", []),
         segments=job.transcript_segments or [],
     ), 200
+
+
+@jobs_bp.get("/<job_id>/quality")
+def get_job_quality(job_id: str):
+    """Retorna os indicadores de qualidade da transcrição pronta."""
+    job = get_job(job_id)
+    if job is None:
+        return _error("Job não encontrado.", 404)
+    if job.current_step not in {"merge_complete", "export_complete"}:
+        return _error("A qualidade só pode ser analisada após a transcrição.", 409)
+    segments = job.transcript_segments or []
+    counts = {level: sum(segment.get("quality_level") == level for segment in segments) for level in ("good", "attention", "critical", "unknown")}
+    return jsonify(job_id=job.id, counts=counts, segments=[{
+        "id": segment.get("id"),
+        "start_ms": segment.get("start_ms"),
+        "end_ms": segment.get("end_ms"),
+        "text": segment.get("text", ""),
+        "quality_score": segment.get("quality_score"),
+        "quality_level": segment.get("quality_level", "unknown"),
+        "quality_reasons": segment.get("quality_reasons", []),
+        "quality_source": segment.get("quality_source", "unknown"),
+    } for segment in segments]), 200
+
+
+@jobs_bp.post("/<job_id>/reprocess")
+def create_reprocess_job_route(job_id: str):
+    """Cria um job filho para reprocessar segmentos escolhidos pelo usuário."""
+    parent = get_job(job_id)
+    if parent is None:
+        return _error("Job não encontrado.", 404)
+    if parent.current_step not in {"merge_complete", "export_complete"}:
+        return _error("O reprocessamento só pode ser iniciado após a transcrição.", 409)
+    body = request.get_json(silent=True) or {}
+    raw_ids = body.get("segment_ids")
+    if not isinstance(raw_ids, list) or not raw_ids or len(raw_ids) > 20:
+        return _error("Selecione entre 1 e 20 segmentos para reprocessar.", 400)
+    try:
+        segment_ids = list(dict.fromkeys(int(value) for value in raw_ids))
+    except (TypeError, ValueError):
+        return _error("A seleção de segmentos é inválida.", 400)
+    known = {int(segment["id"]): segment for segment in parent.transcript_segments or []}
+    if any(segment_id not in known for segment_id in segment_ids):
+        return _error("A seleção contém um segmento inexistente.", 400)
+    total_duration = sum(
+        max(0, int(known[segment_id]["end_ms"]) - int(known[segment_id]["start_ms"]))
+        for segment_id in segment_ids
+    )
+    if total_duration > 10 * 60 * 1000:
+        return _error("A duração total selecionada ultrapassa 10 minutos.", 400)
+
+    backend = str(body.get("backend", parent.options.get("asr_backend", "whisper"))).strip().lower()
+    if backend not in ALLOWED_REPROCESS_BACKENDS:
+        return _error("Backend ASR inválido para reprocessamento.", 400)
+    whisper_model = str(body.get("whisper_model", parent.options.get("whisper_model", current_app.config.get("WHISPER_MODEL", "large")))).strip().lower()
+    qwen_model = str(body.get("qwen_model", parent.options.get("qwen_model", "1.7b"))).strip().lower()
+    if whisper_model not in ALLOWED_WHISPER_MODELS or qwen_model not in {"0.6b", "1.7b"}:
+        return _error("Modelo ASR inválido para reprocessamento.", 400)
+    try:
+        context_ms = int(body.get("context_ms", 1500))
+    except (TypeError, ValueError):
+        return _error("O contexto do reprocessamento é inválido.", 400)
+    if not 500 <= context_ms <= 3000:
+        return _error("O contexto deve ficar entre 0,5 e 3 segundos.", 400)
+
+    child_id = str(uuid4())
+    options = {
+        "reprocess_parent_id": parent.id,
+        "reprocess_segment_ids": segment_ids,
+        "reprocess_context_ms": context_ms,
+        "asr_backend": backend,
+        "whisper_model": whisper_model,
+        "qwen_model": qwen_model,
+        "language": parent.options.get("language", "auto"),
+    }
+    review_job = create_reprocess_job(parent, job_id=child_id, options=options)
+    try:
+        enqueue_reprocess(review_job.id)
+    except Exception:
+        delete_job(review_job)
+        current_app.logger.exception("Não foi possível enfileirar o reprocessamento %s", review_job.id)
+        return _error("A fila de processamento está indisponível. Tente novamente.", 503)
+    return jsonify(job=review_job.to_dict()), 202
+
+
+@jobs_bp.post("/<job_id>/reprocess/accept")
+def accept_reprocess_job(job_id: str):
+    """Aceita alternativas selecionadas de um job filho."""
+    parent = get_job(job_id)
+    if parent is None:
+        return _error("Job original não encontrado.", 404)
+    body = request.get_json(silent=True) or {}
+    review_job = get_job(str(body.get("reprocess_job_id", "")))
+    if review_job is None or review_job.options.get("reprocess_parent_id") != parent.id:
+        return _error("Reprocessamento não encontrado para este job.", 404)
+    accepted_ids = {str(value) for value in body.get("candidate_ids", [])}
+    candidates = {
+        str(segment.get("id")): segment
+        for segment in review_job.transcript_segments or []
+        if str(segment.get("id")) in accepted_ids
+    }
+    if not candidates:
+        return _error("Selecione pelo menos uma alternativa.", 400)
+    original = parent.transcript_segments or []
+    history = list(parent.options.get("transcript_revisions", []))
+    if not history:
+        history.append({"type": "original", "segments": original})
+    replacement_by_source = {}
+    for candidate in candidates.values():
+        replacement_by_source.setdefault(int(candidate["replacement_for"]), []).append(candidate)
+    revised = []
+    for segment in original:
+        replacements = replacement_by_source.get(int(segment["id"]))
+        if replacements:
+            for replacement in replacements:
+                revised.append({
+                    **replacement,
+                    "id": segment["id"],
+                    "replacement_for": None,
+                    "reprocess_job_id": review_job.id,
+                })
+        else:
+            revised.append(segment)
+    parent.options = {**parent.options, "transcript_revisions": history[-3:] + [{"type": "accepted", "job_id": review_job.id}]}
+    parent.transcript_segments = sorted(revised, key=lambda segment: (segment["start_ms"], segment["end_ms"]))
+    for index, segment in enumerate(parent.transcript_segments, start=1):
+        segment["id"] = index
+    from app.extensions import db
+
+    db.session.commit()
+    return jsonify(job=parent.to_dict()), 200
 
 
 @jobs_bp.get("/<job_id>/export")

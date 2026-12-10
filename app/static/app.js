@@ -16,6 +16,17 @@ const downloadSrt = document.querySelector("#download-srt");
 const downloadTxt = document.querySelector("#download-txt");
 const downloadLrc = document.querySelector("#download-lrc");
 const transcriptPreviewText = document.querySelector("#transcript-preview-text");
+const qualityPanel = document.querySelector("#quality-panel");
+const qualitySummary = document.querySelector("#quality-summary");
+const qualityHeatmap = document.querySelector("#quality-heatmap");
+const qualityError = document.querySelector("#quality-error");
+const reprocessBackend = document.querySelector("#reprocess-backend");
+const reprocessWhisperModel = document.querySelector("#reprocess-whisper-model");
+const reprocessQwenModel = document.querySelector("#reprocess-qwen-model");
+const reprocessQualityButton = document.querySelector("#reprocess-quality");
+const reprocessReview = document.querySelector("#reprocess-review");
+const reprocessCandidates = document.querySelector("#reprocess-candidates");
+const acceptReprocessButton = document.querySelector("#accept-reprocess");
 const lyricsPreview = document.querySelector("#lyrics-preview");
 const knownLyricsPreviewText = document.querySelector("#known-lyrics-preview-text");
 const newJobButton = document.querySelector("#new-job");
@@ -28,6 +39,7 @@ let pollTimer;
 let previewJobId;
 let activeJobId;
 let reviewJobId;
+let reprocessJobId;
 
 fileInput.addEventListener("change", () => {
   const file = fileInput.files?.[0];
@@ -70,6 +82,8 @@ form.addEventListener("submit", (event) => {
   jobStage.textContent = "Enviando arquivo";
   jobResults.hidden = true;
   retryJobButton.hidden = true;
+  qualityPanel.hidden = true;
+  reprocessReview.hidden = true;
   previewJobId = undefined;
   reviewJobId = undefined;
   chunkReview.hidden = true;
@@ -315,6 +329,7 @@ async function showJobResults(jobId) {
     const payload = await response.json();
     if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível carregar a transcrição.");
     transcriptPreviewText.textContent = payload.segments.map((segment) => segment.text).join("\n");
+    renderQualityHeatmap(payload);
     lyricsPreview.hidden = !payload.known_lyrics;
     knownLyricsPreviewText.textContent = payload.known_lyrics_segments?.length
       ? payload.known_lyrics_segments.map((segment) => segment.text).join(" ")
@@ -324,6 +339,141 @@ async function showJobResults(jobId) {
     previewJobId = undefined;
   }
 }
+
+function renderQualityHeatmap(payload) {
+  const segments = payload.segments || [];
+  qualityHeatmap.replaceChildren();
+  qualityError.hidden = true;
+  reprocessReview.hidden = true;
+  if (!segments.length || !segments.some((segment) => segment.quality_level)) {
+    qualityPanel.hidden = true;
+    return;
+  }
+  const counts = { good: 0, attention: 0, critical: 0, unknown: 0 };
+  for (const segment of segments) {
+    const level = counts[segment.quality_level] === undefined ? "unknown" : segment.quality_level;
+    counts[level] += 1;
+    const label = document.createElement("label");
+    label.className = `quality-cell quality-${level}`;
+    label.title = `${(segment.start_ms / 1000).toFixed(2)}s · ${segment.quality_reasons?.join(", ") || "sem alerta"}`;
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.segmentId = String(segment.id);
+    checkbox.checked = level === "critical" || level === "attention";
+    checkbox.disabled = level === "unknown";
+    const text = document.createElement("span");
+    text.textContent = segment.text;
+    label.append(checkbox, text);
+    qualityHeatmap.append(label);
+  }
+  qualitySummary.textContent = `${counts.critical} críticas · ${counts.attention} em atenção · ${counts.good} boas`;
+  qualityPanel.hidden = false;
+}
+
+reprocessQualityButton.addEventListener("click", async () => {
+  if (!activeJobId) return;
+  const segmentIds = [...qualityHeatmap.querySelectorAll("input[data-segment-id]:checked")]
+    .map((input) => Number(input.dataset.segmentId));
+  if (!segmentIds.length) {
+    qualityError.textContent = "Selecione pelo menos uma região no mapa.";
+    qualityError.hidden = false;
+    return;
+  }
+  qualityError.hidden = true;
+  reprocessQualityButton.disabled = true;
+  try {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(activeJobId)}/reprocess`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        segment_ids: segmentIds,
+        backend: reprocessBackend.value,
+        whisper_model: reprocessWhisperModel.value,
+        qwen_model: reprocessQwenModel.value,
+      }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível iniciar o reprocessamento.");
+    reprocessJobId = payload.job.id;
+    reprocessReview.hidden = false;
+    reprocessCandidates.textContent = "Reprocessando as regiões selecionadas…";
+    pollReprocessJob(reprocessJobId, activeJobId);
+  } catch (error) {
+    qualityError.textContent = error.message;
+    qualityError.hidden = false;
+  } finally {
+    reprocessQualityButton.disabled = false;
+  }
+});
+
+async function pollReprocessJob(jobId, parentId) {
+  try {
+    const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}`);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível consultar o reprocessamento.");
+    if (payload.job.status === "completed" && payload.job.current_step === "reprocess_complete") {
+      const transcriptResponse = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/transcript`);
+      const transcript = await transcriptResponse.json();
+      renderReprocessCandidates(transcript.segments || [], jobId, parentId);
+      return;
+    }
+    if (payload.job.status === "failed") {
+      reprocessCandidates.textContent = payload.job.error_message || "O reprocessamento falhou.";
+      return;
+    }
+    setTimeout(() => pollReprocessJob(jobId, parentId), 2500);
+  } catch (error) {
+    reprocessCandidates.textContent = error.message;
+  }
+}
+
+function renderReprocessCandidates(segments, jobId, parentId) {
+  reprocessCandidates.replaceChildren();
+  if (!segments.length) {
+    reprocessCandidates.textContent = "O modelo não retornou texto para as regiões selecionadas.";
+    return;
+  }
+  for (const segment of segments) {
+    const row = document.createElement("label");
+    row.className = "reprocess-candidate";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "candidate-check";
+    checkbox.dataset.candidateId = String(segment.id);
+    checkbox.checked = true;
+    const text = document.createElement("span");
+    text.textContent = `${segment.text} · ${(segment.start_ms / 1000).toFixed(2)}s–${(segment.end_ms / 1000).toFixed(2)}s`;
+    row.append(checkbox, text);
+    reprocessCandidates.append(row);
+  }
+  acceptReprocessButton.dataset.jobId = jobId;
+  acceptReprocessButton.dataset.parentId = parentId;
+}
+
+acceptReprocessButton.addEventListener("click", async () => {
+  const candidateIds = [...reprocessCandidates.querySelectorAll(".candidate-check:checked")]
+    .map((input) => input.dataset.candidateId);
+  if (!candidateIds.length) return;
+  acceptReprocessButton.disabled = true;
+  try {
+    const parentId = acceptReprocessButton.dataset.parentId;
+    const response = await fetch(`/api/jobs/${encodeURIComponent(parentId)}/reprocess/accept`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reprocess_job_id: acceptReprocessButton.dataset.jobId, candidate_ids: candidateIds }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || "Não foi possível aplicar as alternativas.");
+    previewJobId = undefined;
+    showJob(payload.job);
+    showJobResults(payload.job.id);
+  } catch (error) {
+    qualityError.textContent = error.message;
+    qualityError.hidden = false;
+  } finally {
+    acceptReprocessButton.disabled = false;
+  }
+});
 
 function setProgress(value) {
   const percent = Math.max(0, Math.min(100, Number(value) || 0));

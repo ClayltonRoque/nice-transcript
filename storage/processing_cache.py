@@ -9,7 +9,7 @@ from werkzeug.utils import secure_filename
 
 
 # Bump this if pipeline behavior changes without a corresponding option or model change.
-PROCESSING_CACHE_VERSION = 2
+PROCESSING_CACHE_VERSION = 3
 
 
 def create_upload_directory_name(filename: str, job_id: str) -> str:

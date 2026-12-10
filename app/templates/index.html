@@ -191,6 +191,61 @@
               <a id="download-txt" href="#">Baixar TXT <span aria-hidden="true">↓</span></a>
               <a id="download-lrc" href="#">Baixar LRC <span aria-hidden="true">↓</span></a>
             </div>
+          <section id="quality-panel" class="quality-panel" hidden aria-labelledby="quality-title">
+            <div class="quality-heading">
+              <div>
+                <p class="eyebrow">MAPA DE CONFIABILIDADE</p>
+                <h3 id="quality-title">Regiões que merecem atenção</h3>
+              </div>
+              <span id="quality-summary" class="quality-summary"></span>
+            </div>
+            <p class="quality-note">As cores são indicadores de revisão. O Whisper usa sinais nativos; no Qwen, a indicação é heurística.</p>
+            <div class="quality-legend" aria-label="Legenda do mapa de confiabilidade">
+              <span><i class="quality-dot quality-good"></i> Boa</span>
+              <span><i class="quality-dot quality-attention"></i> Atenção</span>
+              <span><i class="quality-dot quality-critical"></i> Crítica</span>
+              <span><i class="quality-dot quality-unknown"></i> Indisponível</span>
+            </div>
+            <div id="quality-heatmap" class="quality-heatmap"></div>
+            <div class="quality-actions">
+              <label class="field">
+                <span>Backend da nova tentativa</span>
+                <select id="reprocess-backend">
+                  <option value="whisper">Whisper</option>
+                  <option value="qwen3">Qwen3-ASR</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Modelo Whisper</span>
+                <select id="reprocess-whisper-model">
+                  <option value="tiny">tiny</option>
+                  <option value="small">small</option>
+                  <option value="medium">medium</option>
+                  <option value="turbo">turbo</option>
+                  <option value="large" selected>large</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Modelo Qwen3</span>
+                <select id="reprocess-qwen-model">
+                  <option value="0.6b">0.6B</option>
+                  <option value="1.7b" selected>1.7B</option>
+                </select>
+              </label>
+              <button id="reprocess-quality" class="text-button" type="button">Reprocessar selecionados</button>
+            </div>
+            <p id="quality-error" class="selection-error" role="alert" hidden></p>
+            <div id="reprocess-review" class="reprocess-review" hidden>
+              <div class="quality-heading">
+                <div>
+                  <p class="eyebrow">NOVA TENTATIVA</p>
+                  <h3>Compare antes de aplicar</h3>
+                </div>
+              </div>
+              <div id="reprocess-candidates" class="reprocess-candidates"></div>
+              <button id="accept-reprocess" class="submit-button" type="button">Aceitar alternativas selecionadas</button>
+            </div>
+          </section>
             <details class="transcript-preview">
               <summary>Ver transcrição</summary>
               <pre id="transcript-preview-text"></pre>

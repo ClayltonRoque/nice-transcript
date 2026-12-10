@@ -21,6 +21,33 @@ def create_job(options: dict, *, job_id: str, media: dict) -> Job:
     return job
 
 
+def create_reprocess_job(parent: Job, *, job_id: str, options: dict) -> Job:
+    """Cria um job filho que mantém o resultado original intacto."""
+    job = Job(
+        id=job_id,
+        options=options,
+        status="queued",
+        current_step="reprocess_queued",
+        progress=5,
+        original_filename=parent.original_filename,
+        media_path=parent.media_path,
+        media_size_bytes=parent.media_size_bytes,
+        media_duration_seconds=parent.media_duration_seconds,
+        media_format=parent.media_format,
+        has_video=parent.has_video,
+        audio_stream_index=parent.audio_stream_index,
+        audio_path=parent.audio_path,
+        audio_duration_seconds=parent.audio_duration_seconds,
+        audio_offset_seconds=parent.audio_offset_seconds,
+        audio_sample_rate=parent.audio_sample_rate,
+        audio_channels=parent.audio_channels,
+        audio_prepared_at=parent.audio_prepared_at,
+    )
+    db.session.add(job)
+    db.session.commit()
+    return job
+
+
 def get_job(job_id: str) -> Job | None:
     """Busca um job por identificador."""
     return db.session.get(Job, job_id)
@@ -123,6 +150,18 @@ def complete_transcript_job(job: Job) -> Job:
         current_step="export_complete",
         progress=100,
     )
+
+
+def save_reprocess_result(job: Job, segments: list[dict]) -> Job:
+    """Salva alternativas geradas pelo reprocessamento sem alterar o job original."""
+    job.transcript_segments = segments
+    job.raw_segments = segments
+    job.status = "completed"
+    job.current_step = "reprocess_complete"
+    job.progress = 100
+    job.finished_at = utc_now()
+    db.session.commit()
+    return job
 
 
 def reset_failed_job_for_retry(job: Job, max_retries: int) -> Job:

@@ -59,11 +59,11 @@ class Job(db.Model):
         """Representação serializável do registro, sem dados da mídia."""
         public_options = {
             key: value for key, value in (self.options or {}).items()
-            if key not in {"vad_time_map", "edge_padding_ms", "inference_audio_path", "audio_source", "chunk_selection"}
+            if key not in {"vad_time_map", "edge_padding_ms", "inference_audio_path", "audio_source", "chunk_selection", "transcript_revisions"}
         }
         transcript_count = (
             len(self.transcript_segments or [])
-            if self.current_step in {"merge_complete", "export_complete"}
+            if self.current_step in {"merge_complete", "export_complete", "reprocess_complete"}
             else len(self.raw_segments or [])
         )
         return {
