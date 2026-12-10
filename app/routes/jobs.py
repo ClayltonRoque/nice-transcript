@@ -44,6 +44,20 @@ def _error(message: str, status: int):
     return jsonify(error={"message": message}), status
 
 
+def _can_reuse_prepared_audio(job) -> bool:
+    """Verifica se um retry pode pular a extração, VAD/Demucs e chunking."""
+    inference_path = (job.options or {}).get("inference_audio_path")
+    if not inference_path or not Path(inference_path).is_file():
+        return False
+    if not job.audio_path or not Path(job.audio_path).is_file():
+        return False
+    chunks = job.chunks or []
+    return bool(chunks) and all(
+        chunk.get("path") and Path(chunk["path"]).is_file()
+        for chunk in chunks
+    ) and bool((job.options or {}).get("chunk_selection"))
+
+
 @jobs_bp.get("/<job_id>")
 def get_job_status(job_id: str):
     """Retorna o estado e o progresso atual de um job."""
@@ -134,21 +148,32 @@ def retry_job(job_id: str):
     if job.retry_count >= max_retries:
         return _error("O limite de tentativas deste job foi atingido.", 409)
 
+    reuse_preparation = _can_reuse_prepared_audio(job)
     try:
-        cleanup_job_directory(
-            job.id,
-            job.media_path,
-            os.path.abspath(current_app.config["UPLOAD_DIR"]),
-            keep_source=True,
+        if not reuse_preparation:
+            cleanup_job_directory(
+                job.id,
+                job.media_path,
+                os.path.abspath(current_app.config["UPLOAD_DIR"]),
+                keep_source=True,
+            )
+            clear_job_artifact_metadata(job, keep_source=True, clear_transcript=True)
+        reset_failed_job_for_retry(
+            job,
+            max_retries,
+            preserve_preparation=reuse_preparation,
         )
-        clear_job_artifact_metadata(job, keep_source=True, clear_transcript=True)
-        reset_failed_job_for_retry(job, max_retries)
+        if reuse_preparation:
+            set_job_status(job, "queued", current_step="transcription_queued", progress=40)
     except (OSError, ValueError) as exc:
         current_app.logger.exception("Não foi possível preparar o retry do job %s", job_id)
         return _error(str(exc), 409)
 
     try:
-        enqueue_audio_preparation(job.id, attempt=job.retry_count)
+        if reuse_preparation:
+            enqueue_chunk_transcription(job.id)
+        else:
+            enqueue_audio_preparation(job.id, attempt=job.retry_count)
     except Exception:
         job.retry_count -= 1
         set_job_status(

@@ -164,7 +164,12 @@ def save_reprocess_result(job: Job, segments: list[dict]) -> Job:
     return job
 
 
-def reset_failed_job_for_retry(job: Job, max_retries: int) -> Job:
+def reset_failed_job_for_retry(
+    job: Job,
+    max_retries: int,
+    *,
+    preserve_preparation: bool = False,
+) -> Job:
     """Reabre um job falho se ainda houver tentativas disponíveis."""
     if job.status != "failed":
         raise ValueError("Somente jobs falhos podem ser reenviados")
@@ -183,10 +188,15 @@ def reset_failed_job_for_retry(job: Job, max_retries: int) -> Job:
     job.detected_language = None
     job.language_probability = None
     job.chunks_completed = 0
-    job.options = {
-        key: value for key, value in (job.options or {}).items()
-        if key not in {"inference_audio_path", "audio_source", "chunk_selection"}
-    }
+    if not preserve_preparation:
+        job.options = {
+            key: value for key, value in (job.options or {}).items()
+            if key not in {
+                "vad_status", "vad_detector", "vad_speech_regions", "vad_time_map",
+                "edge_padding_ms", "inference_audio_path", "audio_source", "chunk_selection",
+            }
+        }
+        job.chunks = []
     db.session.commit()
     return job
 

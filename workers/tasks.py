@@ -10,6 +10,7 @@ from app.jobs.repository import (
     complete_transcript_job,
     save_audio_artifact,
     save_audio_chunks,
+    save_chunk_selection,
     save_merged_transcript,
     save_chunk_transcription,
     save_reprocess_result,
@@ -373,9 +374,11 @@ def reprocess_low_confidence(job_id: str) -> dict:
             time_map = parent.options.get("vad_time_map") or []
             audio_source = parent.options.get("audio_source", "original")
             inference_path = parent.options.get("inference_audio_path")
-            source_path = inference_path if inference_path and (time_map or audio_source == "vocal_stem") else parent.audio_path
-            if not source_path:
+            source_path = inference_path or parent.audio_path
+            if not source_path or not Path(source_path).is_file():
                 raise RuntimeError("O áudio preparado não está disponível para reprocessamento")
+            if (time_map or audio_source == "vocal_stem") and not inference_path:
+                raise RuntimeError("O áudio preparado para este job não está disponível")
             output_dir = Path(parent.media_path).parent / "reprocess"
             output_dir.mkdir(exist_ok=True)
             config = app.config
@@ -405,6 +408,7 @@ def reprocess_low_confidence(job_id: str) -> dict:
             offset_ms = round((parent.audio_offset_seconds or 0.0) * 1000)
             edge_padding_ms = int(parent.options.get("edge_padding_ms", 0))
             inference_is_compact = bool(time_map or audio_source == "vocal_stem")
+            uses_prepared_audio = bool(inference_path)
             candidates = []
             for index, window in enumerate(windows):
                 start_ms = max(0, int(window["start_ms"]) - offset_ms)
@@ -418,6 +422,9 @@ def reprocess_low_confidence(job_id: str) -> dict:
                         continue
                     start_ms, end_ms = mapped_start + edge_padding_ms, mapped_end + edge_padding_ms
                 elif inference_is_compact:
+                    start_ms += edge_padding_ms
+                    end_ms += edge_padding_ms
+                elif uses_prepared_audio:
                     start_ms += edge_padding_ms
                     end_ms += edge_padding_ms
                 input_path = output_dir / f"{review_job.id}-{index:04d}.wav"
@@ -436,8 +443,8 @@ def reprocess_low_confidence(job_id: str) -> dict:
                         global_start = restored_start + offset_ms
                         global_end = restored_end + offset_ms
                     else:
-                        global_start = compact_start - edge_padding_ms + offset_ms if inference_is_compact else compact_start + offset_ms
-                        global_end = compact_end - edge_padding_ms + offset_ms if inference_is_compact else compact_end + offset_ms
+                        global_start = compact_start - edge_padding_ms + offset_ms if uses_prepared_audio else compact_start + offset_ms
+                        global_end = compact_end - edge_padding_ms + offset_ms if uses_prepared_audio else compact_end + offset_ms
                     target_id = min(
                         window["segment_ids"],
                         key=lambda segment_id: abs(
