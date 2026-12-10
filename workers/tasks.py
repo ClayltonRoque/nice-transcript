@@ -22,6 +22,7 @@ from models.whisper_asr import WhisperASR
 from models.qwen3_asr import Qwen3ASR
 from pipeline.merge_segments import merge_segments
 from pipeline.asr_quality import enrich_segment_quality
+from pipeline.reprocess_windows import build_reprocess_windows
 from pipeline.vocal_separation import separate_vocals
 from pipeline.vad_trim import map_compact_time, trim_silence
 from pipeline.music_vad import trim_music_vocals
@@ -338,7 +339,6 @@ def transcribe_selected_chunks(job_id: str) -> dict:
             # Libera ASR e ForcedAligner antes de o worker aceitar outro job.
             del transcriber
             gc.collect()
-            job.options = {key: value for key, value in job.options.items() if key != "vad_time_map"}
             save_merged_transcript(job, merged_segments)
             complete_transcript_job(job)
             return {"status": "completed", "job_id": job_id, "chunk_count": len(selected_chunks), "segment_count": len(merged_segments)}
@@ -368,7 +368,12 @@ def reprocess_low_confidence(job_id: str) -> dict:
             }
             selected_ids = [int(value) for value in review_job.options.get("reprocess_segment_ids", [])]
             context_ms = int(review_job.options.get("reprocess_context_ms", 1500))
-            source_path = parent.audio_path
+            selected_segments = [source_segments[segment_id] for segment_id in selected_ids]
+            windows = build_reprocess_windows(selected_segments, context_ms=context_ms)
+            time_map = parent.options.get("vad_time_map") or []
+            audio_source = parent.options.get("audio_source", "original")
+            inference_path = parent.options.get("inference_audio_path")
+            source_path = inference_path if inference_path and (time_map or audio_source == "vocal_stem") else parent.audio_path
             if not source_path:
                 raise RuntimeError("O áudio preparado não está disponível para reprocessamento")
             output_dir = Path(parent.media_path).parent / "reprocess"
@@ -398,24 +403,54 @@ def reprocess_low_confidence(job_id: str) -> dict:
                 )
 
             offset_ms = round((parent.audio_offset_seconds or 0.0) * 1000)
+            edge_padding_ms = int(parent.options.get("edge_padding_ms", 0))
+            inference_is_compact = bool(time_map or audio_source == "vocal_stem")
             candidates = []
-            for index, segment_id in enumerate(selected_ids):
-                original = source_segments[segment_id]
-                start_ms = max(0, int(original["start_ms"]) - offset_ms - context_ms)
-                end_ms = min(
-                    round((parent.audio_duration_seconds or parent.media_duration_seconds) * 1000),
-                    int(original["end_ms"]) - offset_ms + context_ms,
-                )
+            for index, window in enumerate(windows):
+                start_ms = max(0, int(window["start_ms"]) - offset_ms)
+                end_ms = int(window["end_ms"]) - offset_ms
+                if inference_is_compact and time_map:
+                    from pipeline.vad_trim import map_source_time
+
+                    mapped_start = map_source_time(start_ms, time_map, is_end=False)
+                    mapped_end = map_source_time(end_ms, time_map, is_end=True)
+                    if mapped_start is None or mapped_end is None:
+                        continue
+                    start_ms, end_ms = mapped_start + edge_padding_ms, mapped_end + edge_padding_ms
+                elif inference_is_compact:
+                    start_ms += edge_padding_ms
+                    end_ms += edge_padding_ms
                 input_path = output_dir / f"{review_job.id}-{index:04d}.wav"
                 crop_audio_chunk(source_path, str(input_path), start_ms, end_ms)
                 result = transcriber.transcribe_chunk(str(input_path), review_job.options.get("language", "auto"))
                 for candidate_index, raw in enumerate(result["segments"]):
+                    compact_start = start_ms + int(raw["start_ms"])
+                    compact_end = start_ms + int(raw["end_ms"])
+                    if inference_is_compact and time_map:
+                        from pipeline.vad_trim import map_compact_time
+
+                        restored_start = map_compact_time(compact_start - edge_padding_ms, time_map, is_end=False)
+                        restored_end = map_compact_time(compact_end - edge_padding_ms, time_map, is_end=True)
+                        if restored_start is None or restored_end is None:
+                            continue
+                        global_start = restored_start + offset_ms
+                        global_end = restored_end + offset_ms
+                    else:
+                        global_start = compact_start - edge_padding_ms + offset_ms if inference_is_compact else compact_start + offset_ms
+                        global_end = compact_end - edge_padding_ms + offset_ms if inference_is_compact else compact_end + offset_ms
+                    target_id = min(
+                        window["segment_ids"],
+                        key=lambda segment_id: abs(
+                            ((source_segments[segment_id]["start_ms"] + source_segments[segment_id]["end_ms"]) / 2)
+                            - ((global_start + global_end) / 2)
+                        ),
+                    )
                     candidate = {
                         **raw,
                         "id": f"{review_job.id}:{index}:{candidate_index}",
-                        "replacement_for": segment_id,
-                        "start_ms": start_ms + int(raw["start_ms"]) + offset_ms,
-                        "end_ms": start_ms + int(raw["end_ms"]) + offset_ms,
+                        "replacement_for": target_id,
+                        "start_ms": global_start,
+                        "end_ms": global_end,
                         "detected_language": result["detected_language"],
                         "source": "reprocess",
                     }

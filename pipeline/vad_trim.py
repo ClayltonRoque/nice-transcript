@@ -27,6 +27,23 @@ def map_compact_time(time_ms: int, time_map: list[dict], *, is_end: bool) -> int
     return None
 
 
+def map_source_time(time_ms: int, time_map: list[dict], *, is_end: bool) -> int | None:
+    """Mapeia um timestamp do áudio original para o áudio compacto."""
+    for index, region in enumerate(time_map):
+        source_start = region["source_start_ms"]
+        source_end = region["source_end_ms"]
+        contains_time = source_start < time_ms <= source_end if is_end else source_start <= time_ms < source_end
+        if contains_time:
+            return region["output_start_ms"] + time_ms - source_start
+        if time_ms < source_start:
+            return region["output_start_ms"]
+        if is_end and index + 1 < len(time_map) and time_ms < time_map[index + 1]["source_start_ms"]:
+            return region["output_end_ms"]
+    if time_map:
+        return time_map[-1]["output_end_ms"]
+    return None
+
+
 @lru_cache(maxsize=1)
 def _load_vad_model():
     try:
