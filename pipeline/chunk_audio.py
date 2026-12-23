@@ -12,9 +12,13 @@ def crop_audio_chunk(audio_path: str, output_path: str, start_ms: int, end_ms: i
     try:
         with wave.open(audio_path, "rb") as source:
             rate = source.getframerate()
+            frame_count = source.getnframes()
+            duration_ms = round(frame_count * 1000 / rate)
+            if start_ms > duration_ms or end_ms > duration_ms:
+                raise ValueError("O corte ultrapassa a duração do chunk")
             start_frame = round(start_ms * rate / 1000)
-            end_frame = round(end_ms * rate / 1000)
-            if end_frame > source.getnframes() or end_frame <= start_frame:
+            end_frame = min(round(end_ms * rate / 1000), frame_count)
+            if end_frame <= start_frame:
                 raise ValueError("O corte ultrapassa a duração do chunk")
             source.setpos(start_frame)
             frames = source.readframes(end_frame - start_frame)
