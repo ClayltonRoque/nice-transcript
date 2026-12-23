@@ -33,7 +33,7 @@ from storage.processing_cache import build_processing_cache_key, create_upload_d
 
 
 jobs_bp = Blueprint("jobs", __name__, url_prefix="/api/jobs")
-ALLOWED_MODES = {"speech", "music", "auto"}
+ALLOWED_MODES = {"speech", "music", "sync", "auto"}
 ALLOWED_BACKENDS = {"whisper", "qwen3"}
 ALLOWED_WHISPER_MODELS = {"tiny", "small", "medium", "turbo", "large"}
 ALLOWED_OUTPUTS = {"txt", "srt", "lrc"}
@@ -125,6 +125,18 @@ def select_job_chunks(job_id: str):
             selection.append({"index": index, "start_ms": start, "end_ms": end})
     except (TypeError, ValueError, KeyError):
         return _error("A seleção contém índices ou intervalos de tempo inválidos.", 400)
+    if job.options.get("mode") == "sync" and (
+        seen != set(known)
+        or any(
+            item["start_ms"] != 0
+            or item["end_ms"] != int(known[item["index"]]["duration_ms"])
+            for item in selection
+        )
+    ):
+        return _error(
+            "A sincronização exige todos os chunks inteiros para manter os tempos corretos.",
+            400,
+        )
     save_chunk_selection(job, selection)
     set_job_status(job, "queued", current_step="transcription_queued", progress=40)
     try:
@@ -430,24 +442,45 @@ def create_upload_job():
 
     mode = request.form.get("mode", "speech").strip().lower()
     backend = request.form.get("asr_backend", "whisper").strip().lower()
+    submission_path = request.form.get("submission_path", "custom").strip().lower()
     qwen_model = request.form.get("qwen_model", "1.7b").strip().lower()
     whisper_model = request.form.get(
         "whisper_model", current_app.config.get("WHISPER_MODEL", "large")
     ).strip().lower()
-    output_format = request.form.get("output_format", "srt").strip().lower()
-    language = request.form.get("language", "auto").strip().lower()
-    sample_rate_mode = request.form.get("sample_rate_mode", "16khz").strip().lower()
-    use_vad_value = request.form.get("use_vad", "true").strip().lower()
+    direct_submission = submission_path == "direct"
+    output_format = (
+        "srt" if direct_submission
+        else request.form.get("output_format", "srt").strip().lower()
+    )
+    language = (
+        "auto" if direct_submission
+        else request.form.get("language", "auto").strip().lower()
+    )
+    sample_rate_mode = (
+        "16khz" if direct_submission
+        else request.form.get("sample_rate_mode", "16khz").strip().lower()
+    )
+    use_recommended_value = request.form.get("use_recommended", "true").strip().lower()
+    if use_recommended_value not in {"0", "1", "false", "true", "no", "yes", "off", "on"}:
+        return _error("Opção de configuração recomendada inválida.", 400)
+    use_recommended = use_recommended_value in {"1", "true", "yes", "on"}
+    use_vad_value = (
+        str(use_recommended and mode == "speech").lower() if direct_submission
+        else request.form.get("use_vad", "true").strip().lower()
+    )
     if use_vad_value not in {"0", "1", "false", "true", "no", "yes", "off", "on"}:
         return _error("Opção de detecção de fala inválida.", 400)
     use_vad = use_vad_value in {"1", "true", "yes", "on"}
-    auto_select_chunks = request.form.get("auto_select_chunks", "").lower() in {
-        "1", "true", "on", "yes"
-    }
-    reprocess_at_end = request.form.get("reprocess_at_end", "").lower() in {
-        "1", "true", "on", "yes"
-    }
-    chunk_seconds_value = request.form.get("chunk_seconds", "45").strip().lower()
+    auto_select_chunks = direct_submission or request.form.get(
+        "auto_select_chunks", ""
+    ).lower() in {"1", "true", "on", "yes"}
+    reprocess_at_end = not direct_submission and request.form.get(
+        "reprocess_at_end", ""
+    ).lower() in {"1", "true", "on", "yes"}
+    chunk_seconds_value = (
+        "45" if direct_submission
+        else request.form.get("chunk_seconds", "45").strip().lower()
+    )
     if chunk_seconds_value == "full":
         chunk_seconds = None
     elif chunk_seconds_value in {"10", "15", "30", "45", "60"}:
@@ -456,8 +489,14 @@ def create_upload_job():
         return _error("Tamanho de chunk inválido.", 400)
     if mode not in ALLOWED_MODES:
         return _error("Modo não suportado.", 400)
+    if submission_path not in {"direct", "custom"}:
+        return _error("Caminho de envio inválido.", 400)
+    if direct_submission and mode not in {"speech", "music"}:
+        return _error("O envio direto está disponível somente para fala e música.", 400)
     if backend not in ALLOWED_BACKENDS:
         return _error("Backend ASR não suportado nesta versão.", 400)
+    if mode == "sync" and backend != "qwen3":
+        return _error("A sincronização exige o Qwen3 ForcedAligner.", 400)
     if qwen_model not in {"1.7b", "0.6b"}:
         return _error("Modelo Qwen3 não suportado nesta versão.", 400)
     if whisper_model not in ALLOWED_WHISPER_MODELS:
@@ -468,10 +507,21 @@ def create_upload_job():
         return _error("Idioma inválido.", 400)
     if sample_rate_mode not in {"16khz", "original"}:
         return _error("Taxa de amostragem não suportada.", 400)
-    separate_vocals = request.form.get("separate_vocals", "").lower() in {"1", "true", "on", "yes"}
+    separate_vocals = (
+        direct_submission and mode == "music" and use_recommended
+    ) or (
+        not direct_submission and request.form.get(
+            "separate_vocals", ""
+        ).lower() in {"1", "true", "on", "yes"}
+    )
     known_lyrics = request.form.get("known_lyrics", "").strip()
     if len(known_lyrics) > 50_000:
         return _error("A letra informada ultrapassa 50.000 caracteres.", 400)
+    if mode == "sync" and not known_lyrics:
+        return _error("Informe o texto que será sincronizado.", 400)
+    if mode == "sync":
+        use_vad = False
+        separate_vocals = False
 
     job_id = str(uuid4())
     upload_root = os.path.abspath(current_app.config["UPLOAD_DIR"])
@@ -490,6 +540,10 @@ def create_upload_job():
         probe = probe_media(media_path, extension)
         if probe["duration_seconds"] > current_app.config["MAX_MEDIA_DURATION_SECONDS"]:
             raise MediaProbeError("A mídia ultrapassa o limite de duração permitido")
+        if mode == "sync" and probe["duration_seconds"] > 300:
+            raise MediaProbeError(
+                "A sincronização com ForcedAlign é limitada a mídias de até 5 minutos"
+            )
 
         options = {
             "mode": mode,
@@ -507,7 +561,10 @@ def create_upload_job():
             "known_lyrics": known_lyrics,
         }
         processing_cache_key = build_processing_cache_key(media_path, options, current_app.config)
-        cached_job = find_completed_cached_job(processing_cache_key)
+        cached_job = (
+            find_completed_cached_job(processing_cache_key)
+            if auto_select_chunks else None
+        )
         if cached_job is not None:
             _remove_job_files(job_dir)
             return jsonify(job=cached_job.to_dict(), cache_hit=True), 200

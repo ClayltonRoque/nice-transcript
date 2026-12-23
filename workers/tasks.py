@@ -77,7 +77,9 @@ def prepare_audio_job(job_id: str) -> dict:
                     audio_source = "vocal_stem"
                 except Exception:
                     app.logger.exception("Demucs falhou no job %s; usando áudio original", job_id)
-            use_vad = job.options.get("use_vad", True) and job.options.get("mode", "speech") != "music"
+            use_vad = job.options.get("use_vad", True) and job.options.get(
+                "mode", "speech"
+            ) not in {"music", "sync"}
             if use_vad:
                 set_job_status(
                     job,

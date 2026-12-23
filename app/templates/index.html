@@ -29,138 +29,169 @@
           <div class="card-heading">
             <div>
               <p class="eyebrow">NOVO PROJETO</p>
-              <h2>Escolha sua mídia</h2>
+              <h2 id="wizard-title">Envie sua mídia</h2>
             </div>
-            <span class="step-count">01 <span>/ 02</span></span>
+            <span id="wizard-step-count" class="step-count">01 <span>/ 02</span></span>
           </div>
 
-          <label class="file-drop" for="media-file" id="file-drop">
-            <input id="media-file" name="file" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.mp4,.mov,.mkv,.webm" required>
-            <span class="upload-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14.5v3A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span class="drop-title" id="file-name">Arraste um arquivo ou <strong>procure no dispositivo</strong></span>
-            <span class="drop-note">Áudio ou vídeo · até 250 MB · máximo de 2 horas</span>
-          </label>
+          <section id="setup-step" class="wizard-step" aria-label="Etapa 1: mídia, modo e modelo">
+            <label class="file-drop" for="media-file" id="file-drop">
+              <input id="media-file" name="file" type="file" accept=".mp3,.wav,.m4a,.flac,.ogg,.mp4,.mov,.mkv,.webm" required>
+              <span class="upload-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5M5 14.5v3A2.5 2.5 0 0 0 7.5 20h9a2.5 2.5 0 0 0 2.5-2.5v-3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </span>
+              <span class="drop-title" id="file-name">Arraste um arquivo ou <strong>procure no dispositivo</strong></span>
+              <span class="drop-note">Áudio ou vídeo · até 250 MB · máximo de 2 horas</span>
+            </label>
+            <div class="form-row">
+              <div class="mode-selectors">
+                <label class="field">
+                  <span>Modo</span>
+                  <select name="mode">
+                    <option value="speech" selected>Fala</option>
+                    <option value="music">Música / canto</option>
+                    <option value="sync">Sincronização (forced align)</option>
+                  </select>
+                </label>
+                <label id="recommended-field" class="field">
+                  <span>Usar configurações recomendadas</span>
+                  <select id="recommended-toggle" name="recommended_toggle">
+                    <option value="true" selected>Ativadas (recomendado)</option>
+                    <option value="false">Desativadas — áudio original</option>
+                  </select>
+                  <small id="recommended-note" class="field-hint">Silero VAD será aplicado ao áudio de fala.</small>
+                </label>
+              </div>
+              <div class="model-selectors">
+                <label class="field">
+                  <span>Modelo de transcrição</span>
+                  <select name="asr_backend">
+                    <option value="whisper" selected>Whisper</option>
+                    <option value="qwen3">Qwen3-ASR</option>
+                  </select>
+                </label>
+                <label id="whisper-model-field" class="field">
+                  <span>Versão do Whisper</span>
+                  <select name="whisper_model">
+                    <option value="tiny" {% if config.get('WHISPER_MODEL', 'large') == 'tiny' %}selected{% endif %}>Whisper tiny (mais rápido)</option>
+                    <option value="small" {% if config.get('WHISPER_MODEL', 'large') == 'small' %}selected{% endif %}>Whisper small</option>
+                    <option value="medium" {% if config.get('WHISPER_MODEL', 'large') == 'medium' %}selected{% endif %}>Whisper medium</option>
+                    <option value="turbo" {% if config.get('WHISPER_MODEL', 'large') == 'turbo' %}selected{% endif %}>Whisper turbo</option>
+                    <option value="large" {% if config.get('WHISPER_MODEL', 'large') == 'large' %}selected{% endif %}>Whisper large (qualidade)</option>
+                  </select>
+                </label>
+                <label id="qwen-model-field" class="field" hidden>
+                  <span>Versão do Qwen3</span>
+                  <select name="qwen_model">
+                    <option value="1.7b" selected>Qwen3-ASR 1.7B (qualidade)</option>
+                    <option value="0.6b">Qwen3-ASR 0.6B (menor memória)</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div id="setup-actions" class="wizard-actions">
+              <button id="direct-submit-button" class="submit-button" type="submit" data-submission-path="direct">
+                <span>Transcrever agora</span><span aria-hidden="true">↗</span>
+              </button>
+              <span id="action-divider" class="action-divider" aria-hidden="true">ou</span>
+              <button id="configure-button" class="secondary-button" type="button">
+                <span id="configure-button-label">Configurar antes de transcrever</span><span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </section>
 
-          <div class="form-row">
-            <label class="field">
-              <span>Modo</span>
-              <select name="mode">
-                <option value="speech" selected>Fala</option>
-                <option value="music">Música / canto</option>
-                <option value="auto">Automático (fala por padrão)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Modelo de transcrição</span>
-              <select name="asr_backend">
-                <option value="whisper" selected>Whisper</option>
-                <option value="qwen3">Qwen3-ASR</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Versão do Qwen3</span>
-              <select name="qwen_model">
-                <option value="1.7b" selected>Qwen3-ASR 1.7B (qualidade)</option>
-                <option value="0.6b">Qwen3-ASR 0.6B (menor memória)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Modelo Whisper</span>
-              <select name="whisper_model">
-                <option value="tiny" {% if config.get('WHISPER_MODEL', 'large') == 'tiny' %}selected{% endif %}>Whisper tiny (mais rápido)</option>
-                <option value="small" {% if config.get('WHISPER_MODEL', 'large') == 'small' %}selected{% endif %}>Whisper small</option>
-                <option value="medium" {% if config.get('WHISPER_MODEL', 'large') == 'medium' %}selected{% endif %}>Whisper medium</option>
-                <option value="turbo" {% if config.get('WHISPER_MODEL', 'large') == 'turbo' %}selected{% endif %}>Whisper turbo</option>
-                <option value="large" {% if config.get('WHISPER_MODEL', 'large') == 'large' %}selected{% endif %}>Whisper large (qualidade)</option>
-              </select>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field">
-              <span>Taxa de amostragem</span>
-              <select name="sample_rate_mode">
-                <option value="16khz" selected>Converter para 16 kHz (recomendado)</option>
-                <option value="original">Manter taxa original (sem conversão para 16 kHz)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Detecção de fala</span>
-              <select name="use_vad">
-                <option value="true" selected>Silero VAD ativado (fala/automático)</option>
-                <option value="false">Desativada</option>
-              </select>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field">
-              <span>Tamanho dos chunks</span>
-              <select name="chunk_seconds">
-                <option value="10">10 segundos</option>
-                <option value="15">15 segundos</option>
-                <option value="30">30 segundos</option>
-                <option value="45" selected>45 segundos (recomendado)</option>
-                <option value="60">60 segundos</option>
-                <option value="full">Não dividir (áudio inteiro)</option>
-              </select>
-            </label>
-            <label class="field reprocess-at-end-field">
-              <span>Reprocessamento final</span>
-              <select name="reprocess_at_end">
-                <option value="false" selected>Desativado</option>
-                <option value="true">Ativado — reprocessar regiões de baixa confiança</option>
-              </select>
-            </label>
-          </div>
-          <div class="form-row">
-            <label class="field">
-              <span>Idioma</span>
-              <select name="language">
-                <option value="auto" selected>Detectar idioma original</option>
-                <option value="pt">Português</option>
-                <option value="en">English</option>
-                <option value="es">Español</option>
-                <option value="fr">Français</option>
-                <option value="de">Deutsch</option>
-                <option value="it">Italiano</option>
-                <option value="ja">日本語</option>
-                <option value="ko">한국어</option>
-                <option value="zh">中文</option>
-                <option value="ru">Русский</option>
-                <option value="hi">हिन्दी</option>
-                <option value="ar">العربية</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Exportação</span>
-              <select name="output_format">
-                <option value="srt" selected>Legendas SRT</option>
-                <option value="txt">Texto simples</option>
-                <option value="lrc">Letra sincronizada LRC</option>
-              </select>
-            </label>
-          </div>
-          <p class="field-note">O Silero VAD corta trechos sem fala nos modos fala e automático, com margem de 0,5 s. No modo música, o sistema separa os vocais com Demucs e recorta as pausas do stem vocal antes da transcrição. Alguns modelos reamostram internamente; com Demucs, o stem usa a taxa produzida pelo separador.</p>
-
-          <label class="field check-field">
-            <input type="checkbox" name="separate_vocals" value="true">
-            <span>Separar vocais com Demucs no modo música (necessário para detectar e recortar trechos sem canto)</span>
-          </label>
-          <label class="field check-field">
-            <input type="checkbox" name="auto_select_chunks" value="true">
-            <span>Modo automático: transcrever todos os chunks sem revisão manual</span>
-          </label>
-          <label class="field lyrics-field">
-            <span>Letra conhecida (opcional)</span>
-            <textarea name="known_lyrics" rows="4" maxlength="50000" placeholder="Cole a letra para manter junto ao resultado e preparar o alinhamento"></textarea>
-          </label>
-
-          <button class="submit-button" type="submit" id="submit-button">
-            <span>Enviar para transcrição</span>
-            <span aria-hidden="true">↗</span>
-          </button>
-          <p class="privacy-note"><span aria-hidden="true">◈</span> Seus arquivos são processados individualmente.</p>
+          <section id="options-step" class="wizard-step" aria-label="Etapa 2: configurações avançadas" hidden>
+            <button id="back-step" class="text-button back-button" type="button">
+              <span aria-hidden="true">←</span> Voltar à etapa inicial
+            </button>
+            <div id="advanced-settings">
+              <div class="form-row">
+                <label class="field">
+                  <span>Taxa de amostragem</span>
+                  <select name="sample_rate_mode">
+                    <option value="16khz" selected>Converter para 16 kHz (recomendado)</option>
+                    <option value="original">Manter taxa original</option>
+                  </select>
+                </label>
+                <label id="speech-settings" class="field">
+                  <span>Detecção de fala</span>
+                  <select name="use_vad">
+                    <option value="true" selected>Silero VAD ativado</option>
+                    <option value="false">Desativada</option>
+                  </select>
+                </label>
+                <label id="music-settings" class="field">
+                  <span>Separação vocal</span>
+                  <select name="separate_vocals">
+                    <option value="false" selected>Demucs desativado</option>
+                    <option value="true">Demucs ativado</option>
+                  </select>
+                </label>
+              </div>
+              <p id="processing-note" class="field-note">O Demucs pode separar os vocais no modo música; alguns modelos reamostram internamente.</p>
+              <div class="form-row">
+                <label class="field">
+                  <span>Tamanho dos chunks</span>
+                  <select name="chunk_seconds">
+                    <option value="10">10 segundos</option>
+                    <option value="15">15 segundos</option>
+                    <option value="30">30 segundos</option>
+                    <option value="45" selected>45 segundos (recomendado)</option>
+                    <option value="60">60 segundos</option>
+                    <option value="full">Não dividir (áudio inteiro)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Reprocessamento final</span>
+                  <select name="reprocess_at_end">
+                    <option value="false" selected>Desativado</option>
+                    <option value="true">Ativado — regiões de baixa confiança</option>
+                  </select>
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="field">
+                  <span id="language-label">Idioma</span>
+                  <select name="language">
+                    <option value="auto" selected>Detectar idioma original</option>
+                    <option value="pt">Português</option>
+                    <option value="en">English</option>
+                    <option value="es">Español</option>
+                    <option value="fr">Français</option>
+                    <option value="de">Deutsch</option>
+                    <option value="it">Italiano</option>
+                    <option value="ja">日本語</option>
+                    <option value="ko">한국어</option>
+                    <option value="zh">中文</option>
+                    <option value="ru">Русский</option>
+                    <option value="hi">हिन्दी</option>
+                    <option value="ar">العربية</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Exportação</span>
+                  <select name="output_format">
+                    <option value="srt" selected>Legendas SRT</option>
+                    <option value="txt">Texto simples</option>
+                    <option value="lrc">Letra sincronizada LRC</option>
+                  </select>
+                </label>
+              </div>
+              <label class="field check-field">
+                <input type="checkbox" name="manual_chunk_review" value="true" checked>
+                <span>Revisar manualmente os chunks antes de transcrever</span>
+              </label>
+              <label id="lyrics-field" class="field lyrics-field" hidden>
+                <span>Texto/letra para sincronizar</span>
+                <textarea name="known_lyrics" rows="5" maxlength="50000" placeholder="Cole o texto que será alinhado ao áudio"></textarea>
+              </label>
+              <p id="sync-note" class="field-note" hidden>A sincronização usa Qwen3 ForcedAligner e aceita mídias de até 5 minutos. A revisão deve manter todos os chunks inteiros para preservar o alinhamento.</p>
+              <button id="submit-button" class="submit-button" type="submit" data-submission-path="custom">
+                <span>Enviar para transcrição</span><span aria-hidden="true">↗</span>
+              </button>
+            </div>
+            <p class="privacy-note"><span aria-hidden="true">◈</span> Seus arquivos são processados individualmente.</p>
+          </section>
         </form>
 
         <aside class="side-panel">

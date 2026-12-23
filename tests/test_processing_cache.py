@@ -29,6 +29,7 @@ class ProcessingCacheTests(unittest.TestCase):
                 "use_vad": True,
                 "chunk_seconds": 45,
                 "reprocess_at_end": False,
+                "auto_select_chunks": False,
                 "separate_vocals": False,
                 "known_lyrics": "",
                 "output_format": "srt",
@@ -43,10 +44,12 @@ class ProcessingCacheTests(unittest.TestCase):
             txt_options = {**options, "output_format": "txt"}
             different_options = {**options, "chunk_seconds": 10}
             reprocess_options = {**options, "reprocess_at_end": True}
+            automatic_options = {**options, "auto_select_chunks": True}
 
             self.assertEqual(first_key, build_processing_cache_key(str(media_path), txt_options, config))
             self.assertNotEqual(first_key, build_processing_cache_key(str(media_path), different_options, config))
             self.assertNotEqual(first_key, build_processing_cache_key(str(media_path), reprocess_options, config))
+            self.assertNotEqual(first_key, build_processing_cache_key(str(media_path), automatic_options, config))
             media_path.write_bytes(b"different-content")
             self.assertNotEqual(first_key, build_processing_cache_key(str(media_path), options, config))
 
@@ -153,6 +156,7 @@ class ProcessingCacheTests(unittest.TestCase):
                 "output_format": "srt",
                 "separate_vocals": False,
                 "known_lyrics": "",
+                "auto_select_chunks": True,
             }
             with app.app_context():
                 cache_key = build_processing_cache_key(str(source_path), options, app.config)
@@ -195,7 +199,10 @@ class ProcessingCacheTests(unittest.TestCase):
             ), patch("app.routes.jobs.enqueue_audio_preparation") as enqueue:
                 response = app.test_client().post(
                     "/api/jobs",
-                    data={"file": (BytesIO(b"same-upload-bytes"), "voice.wav")},
+                    data={
+                        "file": (BytesIO(b"same-upload-bytes"), "voice.wav"),
+                        "auto_select_chunks": "true",
+                    },
                     content_type="multipart/form-data",
                 )
 

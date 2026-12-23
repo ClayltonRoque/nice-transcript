@@ -2,6 +2,30 @@ const form = document.querySelector("#upload-form");
 const fileInput = document.querySelector("#media-file");
 const fileName = document.querySelector("#file-name");
 const fileDrop = document.querySelector("#file-drop");
+const wizardTitle = document.querySelector("#wizard-title");
+const wizardStepCount = document.querySelector("#wizard-step-count");
+const setupStep = document.querySelector("#setup-step");
+const optionsStep = document.querySelector("#options-step");
+const backStepButton = document.querySelector("#back-step");
+const modeSelect = form.elements.mode;
+const backendSelect = form.elements.asr_backend;
+const whisperModelField = document.querySelector("#whisper-model-field");
+const qwenModelField = document.querySelector("#qwen-model-field");
+const configureButton = document.querySelector("#configure-button");
+const configureButtonLabel = document.querySelector("#configure-button-label");
+const setupActions = document.querySelector("#setup-actions");
+const actionDivider = document.querySelector("#action-divider");
+const recommendedField = document.querySelector("#recommended-field");
+const recommendedToggle = document.querySelector("#recommended-toggle");
+const recommendedNote = document.querySelector("#recommended-note");
+const directSubmitButton = document.querySelector("#direct-submit-button");
+const speechSettings = document.querySelector("#speech-settings");
+const musicSettings = document.querySelector("#music-settings");
+const processingNote = document.querySelector("#processing-note");
+const lyricsField = document.querySelector("#lyrics-field");
+const lyricsInput = form.elements.known_lyrics;
+const syncNote = document.querySelector("#sync-note");
+const manualChunkReview = form.elements.manual_chunk_review;
 const submitButton = document.querySelector("#submit-button");
 const jobPanel = document.querySelector("#job-panel");
 const jobTitle = document.querySelector("#job-title");
@@ -36,11 +60,95 @@ const chunkReview = document.querySelector("#chunk-review");
 const chunkList = document.querySelector("#chunk-list");
 const transcribeSelectedButton = document.querySelector("#transcribe-selected");
 const selectionError = document.querySelector("#selection-error");
+const chunkReviewTitle = document.querySelector("#chunk-review-title");
+const chunkReviewNote = document.querySelector(".review-note");
 let pollTimer;
 let previewJobId;
 let activeJobId;
 let reviewJobId;
 let reprocessJobId;
+
+function updateModeControls() {
+  const mode = modeSelect.value;
+  const syncing = mode === "sync";
+  if (syncing) backendSelect.value = "qwen3";
+  backendSelect.querySelector('option[value="whisper"]').disabled = syncing;
+
+  const useQwen = backendSelect.value === "qwen3";
+  whisperModelField.hidden = useQwen;
+  whisperModelField.querySelector("select").disabled = useQwen;
+  qwenModelField.hidden = !useQwen;
+  qwenModelField.querySelector("select").disabled = !useQwen;
+
+  speechSettings.hidden = mode !== "speech";
+  speechSettings.querySelector("select").disabled = mode !== "speech";
+  musicSettings.hidden = mode !== "music";
+  musicSettings.querySelector("select").disabled = mode !== "music";
+  const recommendationsEnabled = recommendedToggle.value === "true";
+  processingNote.hidden = mode === "speech";
+  processingNote.textContent = mode === "sync"
+    ? "A sincronização usa o áudio original, sem VAD ou Demucs, para preservar os timestamps."
+    : mode === "music"
+      ? "O Demucs pode separar os vocais; alguns modelos reamostram internamente."
+      : "";
+  lyricsField.hidden = !syncing;
+  lyricsInput.disabled = !syncing;
+  lyricsInput.required = syncing;
+  syncNote.hidden = !syncing;
+
+  directSubmitButton.hidden = syncing;
+  actionDivider.hidden = syncing;
+  recommendedField.hidden = syncing;
+  recommendedToggle.disabled = syncing;
+  setupActions.classList.toggle("single-action", syncing);
+  recommendedNote.textContent = syncing
+    ? "A sincronização usa o áudio original, sem filtros."
+    : mode === "music"
+      ? recommendationsEnabled
+        ? "Demucs separa os vocais antes da transcrição."
+        : "Usa o áudio original, sem filtros."
+      : recommendationsEnabled
+        ? ""
+        : "Usa o áudio original, sem filtros.";
+  recommendedNote.hidden = mode === "speech" && recommendationsEnabled;
+  configureButtonLabel.textContent = syncing
+    ? "Informar texto para sincronizar"
+    : "Configurar antes de transcrever";
+  submitButton.querySelector("span").textContent = syncing
+    ? "Sincronizar texto"
+    : "Enviar para transcrição";
+  wizardTitle.textContent = optionsStep.hidden
+    ? "Envie sua mídia"
+    : syncing
+      ? "Configurar sincronização"
+      : "Configurar transcrição";
+}
+
+modeSelect.addEventListener("change", updateModeControls);
+backendSelect.addEventListener("change", updateModeControls);
+recommendedToggle.addEventListener("change", updateModeControls);
+
+configureButton.addEventListener("click", () => {
+  if (!fileInput.reportValidity()) return;
+  speechSettings.querySelector("select").value =
+    modeSelect.value === "speech" && recommendedToggle.value === "true" ? "true" : "false";
+  musicSettings.querySelector("select").value =
+    modeSelect.value === "music" && recommendedToggle.value === "true" ? "true" : "false";
+  setupStep.hidden = true;
+  optionsStep.hidden = false;
+  wizardStepCount.innerHTML = '02 <span>/ 02</span>';
+  updateModeControls();
+  optionsStep.querySelector("select").focus();
+});
+
+backStepButton.addEventListener("click", () => {
+  optionsStep.hidden = true;
+  setupStep.hidden = false;
+  wizardStepCount.innerHTML = '01 <span>/ 02</span>';
+  updateModeControls();
+});
+
+updateModeControls();
 
 fileInput.addEventListener("change", () => {
   const file = fileInput.files?.[0];
@@ -72,6 +180,7 @@ form.addEventListener("submit", (event) => {
   event.preventDefault();
   if (!fileInput.files.length) return;
 
+  const submissionPath = event.submitter?.dataset.submissionPath || "custom";
   clearTimeout(pollTimer);
   jobPanel.hidden = false;
   jobTitle.textContent = "Enviando mídia…";
@@ -90,6 +199,7 @@ form.addEventListener("submit", (event) => {
   reviewJobId = undefined;
   chunkReview.hidden = true;
   submitButton.disabled = true;
+  directSubmitButton.disabled = true;
 
   const request = new XMLHttpRequest();
   request.open("POST", "/api/jobs");
@@ -103,6 +213,7 @@ form.addEventListener("submit", (event) => {
   });
   request.addEventListener("load", () => {
     submitButton.disabled = false;
+    directSubmitButton.disabled = false;
     const response = parseJson(request.responseText);
     if (![200, 202].includes(request.status)) {
       showError(response?.error?.message || "Não foi possível enviar a mídia.");
@@ -117,14 +228,28 @@ form.addEventListener("submit", (event) => {
   });
   request.addEventListener("error", () => {
     submitButton.disabled = false;
+    directSubmitButton.disabled = false;
     showError("Falha de conexão ao enviar a mídia. Tente novamente.");
   });
-  request.send(new FormData(form));
+  const formData = new FormData(form);
+  formData.delete("manual_chunk_review");
+  formData.delete("recommended_toggle");
+  formData.set("submission_path", submissionPath);
+  formData.set("use_recommended", recommendedToggle.value);
+  formData.set(
+    "auto_select_chunks",
+    submissionPath === "direct" || !manualChunkReview.checked ? "true" : "false",
+  );
+  request.send(formData);
 });
 
 newJobButton.addEventListener("click", () => {
   clearTimeout(pollTimer);
   form.reset();
+  setupStep.hidden = false;
+  optionsStep.hidden = true;
+  wizardStepCount.innerHTML = '01 <span>/ 02</span>';
+  updateModeControls();
   fileName.textContent = "Arraste um arquivo ou procure no dispositivo";
   jobPanel.hidden = true;
   chunkReview.hidden = true;
@@ -231,7 +356,11 @@ function showJob(job) {
       : `Whisper ${job.options?.whisper_model || "large"}`;
     const selectedCount = job.selected_chunk_count || job.chunk_count;
     jobDescription.textContent = `${backend} está processando os trechos selecionados (${job.chunks_completed}/${selectedCount}).`;
-    jobStage.textContent = job.options?.mode === "music" ? "Etapa 5 de 6 · Reconhecimento de canto" : "Etapa 5 de 6 · Reconhecimento de fala";
+    jobStage.textContent = job.options?.mode === "music"
+      ? "Etapa 5 de 6 · Reconhecimento de canto"
+      : job.options?.mode === "sync"
+        ? "Etapa 5 de 6 · Preparando alinhamento do texto"
+        : "Etapa 5 de 6 · Reconhecimento de fala";
   } else if (job.status === "processing" && job.current_step === "preparing_selected_chunks") {
     jobDescription.textContent = "Aplicando os cortes escolhidos e preparando os áudios para transcrição.";
     jobStage.textContent = "Preparando trechos selecionados";
@@ -267,6 +396,16 @@ async function loadChunkReview(jobId) {
   reviewJobId = jobId;
   selectionError.hidden = true;
   chunkList.replaceChildren();
+  const isSync = modeSelect.value === "sync";
+  chunkReviewTitle.textContent = isSync
+    ? "Revise os chunks antes de alinhar"
+    : "Escolha os trechos para transcrever";
+  transcribeSelectedButton.querySelector("span").textContent = isSync
+    ? "Alinhar texto fornecido"
+    : "Transcrever chunks selecionados";
+  chunkReviewNote.textContent = isSync
+    ? "Ouça os chunks. Para preservar o alinhamento, todos devem permanecer selecionados e sem cortes."
+    : "Ouça cada chunk, desmarque os que não quer processar e ajuste início e fim em segundos. Os tempos são relativos ao chunk.";
   try {
     const response = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/chunks`);
     const payload = await response.json();
@@ -282,6 +421,7 @@ async function loadChunkReview(jobId) {
       const checkbox = document.createElement("input");
       checkbox.type = "checkbox";
       checkbox.checked = true;
+      checkbox.disabled = isSync;
       const title = document.createElement("strong");
       title.textContent = `Chunk ${chunk.index + 1}`;
       checkboxLabel.append(checkbox, title);
@@ -304,6 +444,7 @@ async function loadChunkReview(jobId) {
         input.max = String(chunk.duration_ms / 1000);
         input.step = "0.01";
         input.value = String(value);
+        input.disabled = isSync;
         field.append(input);
         controls.append(field);
       }

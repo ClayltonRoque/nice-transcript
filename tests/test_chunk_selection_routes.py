@@ -83,6 +83,27 @@ class ChunkSelectionRouteTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 400)
 
+    def test_sync_requires_all_chunks_to_remain_whole(self):
+        with self.app.app_context():
+            job = db.session.get(Job, self.job_id)
+            job.options = {"mode": "sync"}
+            db.session.commit()
+
+        partial = self.client.post(
+            f"/api/jobs/{self.job_id}/chunks/selection",
+            json={"chunks": [{"index": 0, "start_ms": 500, "end_ms": 4500}]},
+        )
+        self.assertEqual(partial.status_code, 400)
+
+        with patch("app.routes.jobs.enqueue_chunk_transcription") as enqueue:
+            complete = self.client.post(
+                f"/api/jobs/{self.job_id}/chunks/selection",
+                json={"chunks": [{"index": 0, "start_ms": 0, "end_ms": 5000}]},
+            )
+
+        self.assertEqual(complete.status_code, 202)
+        enqueue.assert_called_once_with(self.job_id)
+
     def test_chunks_endpoint_returns_audio_url_without_local_path(self):
         response = self.client.get(f"/api/jobs/{self.job_id}/chunks")
 

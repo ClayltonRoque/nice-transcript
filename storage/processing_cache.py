@@ -9,7 +9,7 @@ from werkzeug.utils import secure_filename
 
 
 # Bump this if pipeline behavior changes without a corresponding option or model change.
-PROCESSING_CACHE_VERSION = 3
+PROCESSING_CACHE_VERSION = 4
 
 
 def create_upload_directory_name(filename: str, job_id: str) -> str:
@@ -28,7 +28,7 @@ def build_processing_cache_key(media_path: str, options: dict, config) -> str:
 
     mode = options.get("mode", "speech")
     backend = options.get("asr_backend", "whisper")
-    uses_speech_vad = options.get("use_vad", True) and mode != "music"
+    uses_speech_vad = options.get("use_vad", True) and mode not in {"music", "sync"}
     uses_demucs = mode == "music" and options.get("separate_vocals", False)
     uses_music_vad = uses_demucs
     processing = {
@@ -44,6 +44,7 @@ def build_processing_cache_key(media_path: str, options: dict, config) -> str:
             "chunk_seconds": options.get("chunk_seconds", config.get("AUDIO_CHUNK_SECONDS", 45)),
             "chunk_overlap_seconds": config.get("AUDIO_CHUNK_OVERLAP_SECONDS", 2),
             "reprocess_at_end": options.get("reprocess_at_end", False),
+            "auto_select_chunks": options.get("auto_select_chunks", False),
             "separate_vocals": uses_demucs,
             "known_lyrics": options.get("known_lyrics", ""),
         },
